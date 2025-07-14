@@ -1,0 +1,9 @@
+# @package session
+
+name: "Session 1 - Center Surround Experiment"
+session_start_time: 3814547587776
+stim_path: "/mnt/stor01/stimulation/Tarzan/2024-11-15_12-33-37/CenterSurroundExperimentSynched.mat"
+spike_path: "/mnt/stor01/processed/Tarzan/2024-11-15-12-33-07/sorter_output/"
+train_tier: "Train"
+test_tier: "Test"
+subject_id: 34

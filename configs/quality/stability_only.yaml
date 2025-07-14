@@ -1,0 +1,11 @@
+# @package export
+
+# Stability-only quality filtering
+use_functional_criteria: false
+use_stability_criteria: true
+
+quality_thresholds:
+  presence_ratio: 0.9
+  good_spikes_fraction: 0.5
+  variance_explained: 0.0 # Not used when functional criteria disabled
+  loo_slope: 1.0 # Not used when functional criteria disabled

@@ -1,0 +1,9 @@
+# @package session
+
+name: "Goliath Pilot session"
+session_start_time: 3831749303755
+stim_path: null
+spike_path: "/mnt/stor02/enigma/pipeline_output/Goliath/FreeViewingVideoExperiment/2025-06-02_15-48-23/spike_sorting/probe_2_2/03_sorting/sorter_output"
+train_tier: null
+test_tier: null
+subject_id: 37

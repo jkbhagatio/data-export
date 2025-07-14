@@ -1,0 +1,11 @@
+# @package export
+
+# Functional-only quality filtering (original Konsti approach)
+use_functional_criteria: true
+use_stability_criteria: false
+
+quality_thresholds:
+  presence_ratio: 0.0 # Not used when stability criteria disabled
+  good_spikes_fraction: 0.0 # Not used when stability criteria disabled
+  variance_explained: 0.15
+  loo_slope: 0.005
