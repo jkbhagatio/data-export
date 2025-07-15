@@ -7,7 +7,6 @@ Exports neural spike data with configurable quality criteria and stimulus inform
 import logging
 import os
 import warnings
-from copy import copy
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple, Union
 
@@ -21,10 +20,8 @@ from gaze_analysis.stim import StimReader
 from joblib import Parallel, delayed
 from npyx.feat import temporal_features
 from npyx.spk_t import enforce_rp, train_quality
-from omegaconf import DictConfig, OmegaConf
-from scipy import io, signal, stats
-from sklearn.model_selection import train_test_split
-from torchcodec.decoders import VideoDecoder
+from omegaconf import DictConfig, OmegaConf, open_dict
+from scipy import stats
 from tqdm import tqdm
 
 # Set up logging
@@ -283,9 +280,6 @@ class Trial:
 
 def setup_database(cfg: DictConfig) -> Optional[Tuple]:
     """Set up database connection and modules."""
-    if not cfg.database.use_database or dj is None:
-        logger.warning("Database functionality disabled")
-        return None
 
     dj.config["database.host"] = cfg.database.host
     dj.config["database.user"] = cfg.database.user
@@ -298,6 +292,147 @@ def setup_database(cfg: DictConfig) -> Optional[Tuple]:
     stim = dj.create_virtual_module("stimulation", "stimulation")
 
     return acq, ephys, stim
+
+
+def auto_discover_session_info(cfg: DictConfig, db_modules: Tuple) -> DictConfig:
+    """
+    Auto-discover session information from database using session_start_time.
+
+    Args:
+        cfg: Configuration with session_start_time and optional restrictions
+        db_modules: Database modules (acq, ephys, stim)
+
+    Returns:
+        Updated configuration with discovered session information
+    """
+    if db_modules is None:
+        raise ValueError("Database connection required for auto-discovery mode")
+
+    acq, ephys, stim = db_modules
+
+    # Get session_start_time and restrictions from config
+    session_start_time = cfg.session.session_start_time
+    restrictions = cfg.session.get("database_restrictions", {})
+
+    logger.info(f"Auto-discovering session information for session_start_time: {session_start_time}")
+
+    base_query = acq.Sessions * acq.Ephys * acq.MultiNPTimeToTimestamps * acq.Stimulation * acq.BehaviorTraces
+
+    # Apply session_start_time restriction
+    query = base_query & {"session_start_time": session_start_time}
+
+    # Apply additional restrictions if provided
+    for key, value in restrictions.items():
+        try:
+            if isinstance(value, dict):
+                # Handle range restrictions like date_min/date_max
+                for op, val in value.items():
+                    if op == "min":
+                        query = query & f'{key}>="{val}"'
+                    elif op == "max":
+                        query = query & f'{key}<="{val}"'
+                    else:
+                        query = query & {f"{key}__{op}": val}
+            else:
+                # Handle direct restrictions (including comparison operators)
+                if isinstance(value, str) and any(op in value for op in [">", "<", "=", "!="]):
+                    query = query & f"{key}{value}"
+                else:
+                    query = query & {key: value}
+        except Exception as e:
+            logger.warning(f"Failed to apply database restriction {key}={value}: {e}")
+            continue
+
+    # Fetch session data
+    sessions = query.fetch(as_dict=True)
+
+    if not sessions:
+        raise ValueError(f"No sessions found for session_start_time {session_start_time} with given restrictions")
+
+    logger.info(f"Found {len(sessions)} session record(s)")
+
+    # Process session information
+    session_info = {
+        "session_start_time": session_start_time,
+        "name": f"Auto-discovered session {session_start_time}",
+        "subject_id": sessions[0]["subject_id"],  # Should be consistent across probes
+    }
+
+    # Extract stimulus path (should be the same across all sessions/probes)
+    stim_paths = [s.get("stim_path") for s in sessions if s.get("stim_path")]
+    if stim_paths:
+        session_info["stim_path"] = stim_paths[0]  # Use first non-null stim_path
+        logger.info(f"Found stimulus path: {session_info['stim_path']}")
+    else:
+        session_info["stim_path"] = None
+        logger.info("No stimulus path found")
+
+    # Determine animal name from subject_id
+    animal_map = cfg.session.get("subject_to_animal", {"35": "Malachi", "37": "Goliath"})
+    animal = animal_map.get(str(session_info["subject_id"]), f"Subject_{session_info['subject_id']}")
+
+    # Build spike paths
+    spike_paths = []
+    for session in sessions:
+        session_path = session["session_path"]
+        ephys_time = session_path.split("/")[-1]
+        probe = f"probe_{session['slot_id']}_{session['port_id']}"
+
+        spike_path = f"/mnt/stor02/enigma/pipeline_output/{animal}/FreeViewingVideoExperiment/{ephys_time}/spike_sorting/{probe}/03_sorting/sorter_output"
+        spike_paths.append(spike_path)
+
+        logger.info(f"Discovered spike path: {spike_path}")
+
+    # Set spike_path as single string or list depending on number of probes
+    if len(spike_paths) == 1:
+        session_info["spike_path"] = spike_paths[0]
+    else:
+        session_info["spike_path"] = spike_paths
+
+    # Set default values for optional fields
+    session_info["train_tier"] = cfg.session.get("train_tier", None)
+    session_info["test_tier"] = cfg.session.get("test_tier", None)
+
+    # Update the configuration using OmegaConf merge
+    # First, create a new session config dict with discovered values
+    discovered_session = OmegaConf.create({"session": session_info})
+
+    # Create a copy of the original config and merge the discovered session info
+    updated_cfg = cfg.copy()
+
+    # Temporarily disable struct mode to allow new keys
+    with open_dict(updated_cfg):
+        updated_cfg = OmegaConf.merge(updated_cfg, discovered_session)
+
+    logger.info(f"Auto-discovery completed for {animal} session with {len(spike_paths)} probe(s)")
+    return updated_cfg
+
+
+def is_auto_discovery_mode(cfg: DictConfig) -> bool:
+    """Check if configuration is set up for auto-discovery mode."""
+    return (
+        hasattr(cfg.session, "auto_discover")
+        and cfg.session.auto_discover
+        and hasattr(cfg.session, "session_start_time")
+        and cfg.session.session_start_time is not None
+    )
+
+
+def validate_session_config(cfg: DictConfig) -> None:
+    """Validate that session configuration has all required fields."""
+    required_fields = ["session_start_time", "spike_path"]
+    optional_fields = ["stim_path", "subject_id", "name", "train_tier", "test_tier"]
+
+    for field in required_fields:
+        if not hasattr(cfg.session, field) or getattr(cfg.session, field) is None:
+            raise ValueError(f"Required session field '{field}' is missing or None")
+
+    # Log configuration summary
+    logger.info(f"Session configuration validated: {cfg.session.name}")
+    logger.info(f"  Session start time: {cfg.session.session_start_time}")
+    logger.info(f"  Subject ID: {cfg.session.get('subject_id', 'Unknown')}")
+    logger.info(f"  Spike path(s): {cfg.session.spike_path}")
+    logger.info(f"  Stimulus path: {cfg.session.get('stim_path', 'None')}")
 
 
 def load_stimulus_data(stim_path: str) -> Tuple[object, Dict, float]:
@@ -770,7 +905,7 @@ def create_export_report(
             "spike_path": cfg.session.spike_path,
             "stim_path": cfg.session.stim_path,
         },
-        "export_config": OmegaConf.to_yaml(cfg),
+        "export_config": OmegaConf.to_container(cfg, resolve=True),
         "unit_counts": {
             "total_units": len(cluster_summary),
             "current_exported": len(valid_units),
@@ -854,16 +989,22 @@ def create_export_report(
     # Save detailed data files
     cluster_summary.to_csv(output_dir / "cluster_summary_full.csv", index=False)
     cluster_summary.iloc[valid_units].to_csv(output_dir / "cluster_summary_exported.csv", index=False)
-    cluster_summary.iloc[functional_only_units].to_csv(output_dir / "cluster_summary_functional_only.csv", index=False)
     cluster_summary.iloc[stability_only_units].to_csv(output_dir / "cluster_summary_stability_only.csv", index=False)
 
     # Save cross-tabulation tables
-    cross_tab.to_csv(output_dir / "functional_vs_stability_crosstab.csv")
-    current_vs_functional.to_csv(output_dir / "current_vs_functional_crosstab.csv")
+    if cfg.session.stim_path is not None and cfg.export.use_functional_criteria:
+        cross_tab.to_csv(output_dir / "functional_vs_stability_crosstab.csv")
+        current_vs_functional.to_csv(output_dir / "current_vs_functional_crosstab.csv")
+        cluster_summary.iloc[functional_only_units].to_csv(
+            output_dir / "cluster_summary_functional_only.csv", index=False
+        )
 
     # Save comprehensive report
-    with open(output_dir / "export_report.yaml", "w") as f:
-        yaml.dump(report_data, f, default_flow_style=False)
+    try:
+        with open(output_dir / "export_report.yaml", "w") as f:
+            yaml.dump(report_data, f, default_flow_style=False)
+    except Exception as e:
+        logger.warning(f"Failed to save export report: {e}")
 
     # Create a summary text report for easy reading
     # Build functional metrics section based on availability
@@ -1196,11 +1337,20 @@ def setup_logging(log_dir: Path, session_name: str) -> None:
     logger.info(f"Summary logs: {summary_handler.baseFilename}")
 
 
-@hydra.main(version_base=None, config_path="../export_configs", config_name="malachi_multiprobe_export")
+@hydra.main(version_base=None, config_path="../configs", config_name="malachi_multiprobe_export")
 def main(cfg: DictConfig) -> None:
     """Main export function."""
     # Set up environment
     os.environ["ENABLE_NPYX_CACHE"] = "false"
+
+    db_modules = setup_database(cfg)
+
+    if is_auto_discovery_mode(cfg):
+        logger.info("Querying database for session information")
+        cfg = auto_discover_session_info(cfg, db_modules)
+
+    # Validate session configuration
+    validate_session_config(cfg)
 
     # Set up output directories
     # Save export data and logs in separate locations
@@ -1254,11 +1404,8 @@ def main(cfg: DictConfig) -> None:
     if cfg.export.export_suffix:
         response_path = response_path.with_name(f"{response_path.name}_{cfg.export.export_suffix}")
 
-    # Set up database connection
-    db_modules = setup_database(cfg)
-
     # Load stimulus data
-    if cfg.session.stim_path is not None:
+    if cfg.session.stim_path is not None and cfg.export.use_functional_criteria:
         sr, stimParams, pixel_per_deg = load_stimulus_data(cfg.session.stim_path)
         trials, trial_valids, trial_types = load_and_process_trials(sr)
         logger.info(f"Loaded {len(trials)} trials, {np.sum(trial_valids)} valid")

@@ -205,3 +205,10 @@ cython_debug/
 marimo/_static/
 marimo/_lsp/
 __marimo__/
+
+# Hydra output folder
+outputs/
+
+# User database configs
+configs/database/user_*
+!configs/database/user_example.yaml

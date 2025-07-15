@@ -1,0 +1,8 @@
+# @package database
+
+# Create a new file in this folder with your database credentials
+# and name it user_<your_username>.yaml. It will be ignored by git.
+host: "at-database3.stanford.edu"
+user: "your-username"
+password: "your-password"
+schema_name: "enigma_acq"
