@@ -706,9 +706,11 @@ def save_export_data(
     """Save the exported neural data."""
     response_path.mkdir(exist_ok=True, parents=True)
 
+    save_dtype = cfg.export.get("save_dtype", binned_spikes.dtype)
+
     # Create metadata
     response_meta = {
-        "dtype": "float64",
+        "dtype": save_dtype,
         "start_time": bin_centers[0].item(),
         "is_mem_mapped": True,
         "modality": "sequence",
@@ -719,8 +721,8 @@ def save_export_data(
         "end_time": total_duration_ms / 1000 + bin_centers[0].item(),
     }
 
-    # experanto expects the data to be in the shape (n_timestamps, n_signals)
-    binned_spikes = binned_spikes.T
+    # experanto expects the data to be in the shape (n_timestamps, n_signals). Also, cast to save dtype.
+    binned_spikes = binned_spikes.T.astype(save_dtype)
 
     assert binned_spikes.shape[0] > binned_spikes.shape[1], (
         "n_timestamps must be greater than n_signals. Something is wrong with the data."
@@ -1337,7 +1339,7 @@ def setup_logging(log_dir: Path, session_name: str) -> None:
     logger.info(f"Summary logs: {summary_handler.baseFilename}")
 
 
-@hydra.main(version_base=None, config_path="../configs", config_name="malachi_multiprobe_export")
+@hydra.main(version_base=None, config_path="../configs", config_name="malachi_multiprobe_export_example")
 def main(cfg: DictConfig) -> None:
     """Main export function."""
     # Set up environment
