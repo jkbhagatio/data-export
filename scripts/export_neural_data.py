@@ -1411,6 +1411,10 @@ def main(cfg: DictConfig) -> None:
         sr, stimParams, pixel_per_deg = load_stimulus_data(cfg.session.stim_path)
         trials, trial_valids, trial_types = load_and_process_trials(sr)
         logger.info(f"Loaded {len(trials)} trials, {np.sum(trial_valids)} valid")
+    else:
+        trials = None
+        trial_valids = None
+        trial_types = None
 
     # Handle multiple spike paths (probes)
     spike_paths = ensure_spike_path_is_list(cfg.session.spike_path)
