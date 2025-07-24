@@ -2,6 +2,11 @@
 
 Export scripts to bridge between experimental data and modelling-ready datasets.
 
+## Schema
+
+This project now includes Pydantic models for configuration validation in the `schema/` directory.
+The models help ensure configuration correctness and provide better IDE support.
+
 ## Usage with uv
 
 ```bash

@@ -13,6 +13,7 @@ dependencies = [
     "npyx",
     "numpy>=2.2.6",
     "pandas>=2.3.1",
+    "pydantic>=2.0.0",
     "scipy>=1.15.3",
     "torch>=2.7.1",
     "torchaudio>=2.7.1",

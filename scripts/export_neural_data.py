@@ -21,11 +21,26 @@ from joblib import Parallel, delayed
 from npyx.feat import temporal_features
 from npyx.spk_t import enforce_rp, train_quality
 from omegaconf import DictConfig, OmegaConf, open_dict
+from pydantic import ValidationError
 from scipy import stats
 from tqdm import tqdm
 
+# Import our schema models
+from schema.models import Config
+
 # Set up logging
 logger = logging.getLogger(__name__)
+
+
+def omegaconf_to_dict(cfg: DictConfig) -> dict:
+    """Convert OmegaConf config to a regular dictionary."""
+    return OmegaConf.to_container(cfg, resolve=True)
+
+
+def validate_config_with_pydantic(cfg: DictConfig) -> Config:
+    """Validate configuration using Pydantic models."""
+    config_dict = omegaconf_to_dict(cfg)
+    return Config(**config_dict)
 
 
 def extract_probe_id(spike_path: str) -> str:
@@ -279,13 +294,19 @@ class Trial:
 
 
 def setup_database(cfg: DictConfig) -> Optional[Tuple]:
-    """Set up database connection and modules."""
+    """Set up database connection and modules using Pydantic model."""
+    # Validate config with Pydantic model
+    try:
+        config_model = validate_config_with_pydantic(cfg)
+    except ValidationError as e:
+        logger.error(f"Configuration validation failed in setup_database: {e}")
+        raise
 
-    dj.config["database.host"] = cfg.database.host
-    dj.config["database.user"] = cfg.database.user
-    dj.config["database.password"] = cfg.database.password
+    dj.config["database.host"] = config_model.database.host
+    dj.config["database.user"] = config_model.database.user
+    dj.config["database.password"] = config_model.database.password
 
-    schema_name = cfg.database.get("schema_name", "acq")
+    schema_name = getattr(config_model.database, "schema_name", "acq")
 
     acq = dj.create_virtual_module(schema_name, schema_name)
     ephys = dj.create_virtual_module("ephys", "ephys")
@@ -409,30 +430,28 @@ def auto_discover_session_info(cfg: DictConfig, db_modules: Tuple) -> DictConfig
 
 
 def is_auto_discovery_mode(cfg: DictConfig) -> bool:
-    """Check if configuration is set up for auto-discovery mode."""
-    return (
-        hasattr(cfg.session, "auto_discover")
-        and cfg.session.auto_discover
-        and hasattr(cfg.session, "session_start_time")
-        and cfg.session.session_start_time is not None
-    )
+    """Check if configuration is set up for auto-discovery mode using Pydantic model."""
+    try:
+        config_model = validate_config_with_pydantic(cfg)
+        # Check if session has auto_discover attribute and if it's True
+        # We use getattr with a default of False in case the field doesn't exist
+        return getattr(config_model.session, "auto_discover", False)
+    except ValidationError:
+        # If validation fails, we can't determine if it's auto-discovery mode
+        return False
 
 
 def validate_session_config(cfg: DictConfig) -> None:
-    """Validate that session configuration has all required fields."""
-    required_fields = ["session_start_time", "spike_path"]
-    optional_fields = ["stim_path", "subject_id", "name", "train_tier", "test_tier"]
-
-    for field in required_fields:
-        if not hasattr(cfg.session, field) or getattr(cfg.session, field) is None:
-            raise ValueError(f"Required session field '{field}' is missing or None")
-
+    """Validate that session configuration has all required fields using Pydantic model."""
+    # Pydantic model already validates required fields, so we just need to log the information
+    config_model = validate_config_with_pydantic(cfg)
+    
     # Log configuration summary
-    logger.info(f"Session configuration validated: {cfg.session.name}")
-    logger.info(f"  Session start time: {cfg.session.session_start_time}")
-    logger.info(f"  Subject ID: {cfg.session.get('subject_id', 'Unknown')}")
-    logger.info(f"  Spike path(s): {cfg.session.spike_path}")
-    logger.info(f"  Stimulus path: {cfg.session.get('stim_path', 'None')}")
+    logger.info(f"Session configuration validated: {config_model.session.name}")
+    logger.info(f"  Session start time: {config_model.session.session_start_time}")
+    logger.info(f"  Subject ID: {config_model.session.subject_id}")
+    logger.info(f"  Spike path(s): {config_model.session.spike_path}")
+    logger.info(f"  Stimulus path: {config_model.session.stim_path}")
 
 
 def load_stimulus_data(stim_path: str) -> Tuple[object, Dict, float]:
@@ -653,25 +672,32 @@ def bin_spikes_with_counts(
 
 
 def apply_quality_criteria(cluster_summary: pd.DataFrame, cfg: DictConfig) -> np.ndarray:
-    """Apply quality criteria to select valid units."""
+    """Apply quality criteria to select valid units using Pydantic model."""
+    # Validate config with Pydantic model
+    try:
+        config_model = validate_config_with_pydantic(cfg)
+    except ValidationError as e:
+        logger.error(f"Configuration validation failed in apply_quality_criteria: {e}")
+        raise
+
     # Build mask progressively based on enabled criteria
     mask = np.ones(len(cluster_summary), dtype=bool)
     criteria_used = []
 
     # Stability criteria
-    if cfg.export.use_stability_criteria:
-        stability_mask = (cluster_summary["presence_ratio"] > cfg.export.quality_thresholds.presence_ratio) & (
-            cluster_summary["good_spikes_fraction"] > cfg.export.quality_thresholds.good_spikes_fraction
+    if config_model.export.use_stability_criteria:
+        stability_mask = (cluster_summary["presence_ratio"] > config_model.export.quality_thresholds.presence_ratio) & (
+            cluster_summary["good_spikes_fraction"] > config_model.export.quality_thresholds.good_spikes_fraction
         )
         mask &= stability_mask
         criteria_used.append("stability")
 
     # Functional criteria - only apply if stimulus data is available
-    if cfg.export.use_functional_criteria:
-        if cfg.session.stim_path is not None:
+    if config_model.export.use_functional_criteria:
+        if config_model.session.stim_path is not None:
             functional_mask = (
-                cluster_summary["variance_explained"] > cfg.export.quality_thresholds.variance_explained
-            ) & (cluster_summary["loo_slope"] < cfg.export.quality_thresholds.loo_slope)
+                cluster_summary["variance_explained"] > config_model.export.quality_thresholds.variance_explained
+            ) & (cluster_summary["loo_slope"] < config_model.export.quality_thresholds.loo_slope)
             mask &= functional_mask
             criteria_used.append("functional")
         else:
@@ -681,9 +707,9 @@ def apply_quality_criteria(cluster_summary: pd.DataFrame, cfg: DictConfig) -> np
             logger.warning("Consider setting use_functional_criteria: false in your config")
 
     # Temporal criteria
-    if cfg.export.use_regularity_criteria:
+    if config_model.export.use_regularity_criteria:
         # Calculate LvR percentile threshold
-        lvr_threshold = cluster_summary["LvR"].quantile(cfg.export.quality_thresholds.lvr_percentile)
+        lvr_threshold = cluster_summary["LvR"].quantile(config_model.export.quality_thresholds.lvr_percentile)
         temporal_mask = cluster_summary["LvR"] >= lvr_threshold
         mask &= temporal_mask
         criteria_used.append("regularity")
@@ -703,10 +729,17 @@ def save_export_data(
     total_duration_ms: float,
     summary_df: pd.DataFrame,
 ) -> None:
-    """Save the exported neural data."""
+    """Save the exported neural data using Pydantic model."""
+    # Validate config with Pydantic model
+    try:
+        config_model = validate_config_with_pydantic(cfg)
+    except ValidationError as e:
+        logger.error(f"Configuration validation failed in save_export_data: {e}")
+        raise
+        
     response_path.mkdir(exist_ok=True, parents=True)
 
-    save_dtype = cfg.export.get("save_dtype", binned_spikes.dtype)
+    save_dtype = getattr(config_model.export, "save_dtype", binned_spikes.dtype)
 
     # Create metadata
     response_meta = {
@@ -717,7 +750,7 @@ def save_export_data(
         "n_signals": binned_spikes.shape[0],
         "n_timestamps": binned_spikes.shape[1],
         "phase_shift_per_signal": False,
-        "sampling_rate": cfg.export.target_sampling_rate,
+        "sampling_rate": config_model.export.target_sampling_rate,
         "end_time": total_duration_ms / 1000 + bin_centers[0].item(),
     }
 
@@ -862,11 +895,18 @@ def compute_temporal_features(spike_times_by_unit_samples: Dict, n_jobs: int = 1
 def create_export_report(
     cluster_summary: pd.DataFrame, valid_units: np.ndarray, cfg: DictConfig, output_dir: Path
 ) -> None:
-    """Create a detailed report of the export process with comparison to previous methods."""
+    """Create a detailed report of the export process with comparison to previous methods using Pydantic model."""
     import datetime
 
+    # Validate config with Pydantic model
+    try:
+        config_model = validate_config_with_pydantic(cfg)
+    except ValidationError as e:
+        logger.error(f"Configuration validation failed in create_export_report: {e}")
+        raise
+
     # Create comparison with previous functional-only approach (only if functional metrics available)
-    if cfg.session.stim_path is not None:
+    if config_model.session.stim_path is not None:
         functional_only_units = np.where(
             (cluster_summary["variance_explained"] > 0.15) & (cluster_summary["loo_slope"] < 0.005)
         )[0]
@@ -875,8 +915,8 @@ def create_export_report(
         logger.info("Skipping functional-only comparison (no stimulus data available)")
 
     stability_only_units = np.where(
-        (cluster_summary["presence_ratio"] > cfg.export.quality_thresholds.presence_ratio)
-        & (cluster_summary["good_spikes_fraction"] > cfg.export.quality_thresholds.good_spikes_fraction)
+        (cluster_summary["presence_ratio"] > config_model.export.quality_thresholds.presence_ratio)
+        & (cluster_summary["good_spikes_fraction"] > config_model.export.quality_thresholds.good_spikes_fraction)
     )[0]
 
     # Create cross-tabulation analysis
@@ -901,48 +941,48 @@ def create_export_report(
     report_data = {
         "export_timestamp": datetime.datetime.now().isoformat(),
         "session_info": {
-            "name": cfg.session.name,
-            "session_start_time": cfg.session.session_start_time,
-            "subject_id": cfg.session.subject_id,
-            "spike_path": cfg.session.spike_path,
-            "stim_path": cfg.session.stim_path,
+            "name": config_model.session.name,
+            "session_start_time": config_model.session.session_start_time,
+            "subject_id": config_model.session.subject_id,
+            "spike_path": config_model.session.spike_path,
+            "stim_path": config_model.session.stim_path,
         },
-        "export_config": OmegaConf.to_container(cfg, resolve=True),
+        "export_config": omegaconf_to_dict(cfg),
         "unit_counts": {
             "total_units": len(cluster_summary),
             "current_exported": len(valid_units),
-            "functional_only_method": len(functional_only_units) if cfg.session.stim_path is not None else "N/A",
+            "functional_only_method": len(functional_only_units) if config_model.session.stim_path is not None else "N/A",
             "stability_only_method": len(stability_only_units),
         },
         "unit_breakdown_by_label": cluster_summary.groupby("KSLabel").size().to_dict(),
         "exported_breakdown_by_label": cluster_summary.iloc[valid_units].groupby("KSLabel").size().to_dict(),
         "method_comparison": {
             "units_lost_vs_functional": len(functional_only_units) - len(valid_units)
-            if cfg.session.stim_path is not None
+            if config_model.session.stim_path is not None
             else "N/A",
             "units_gained_vs_functional": len(valid_units) - len(functional_only_units)
-            if cfg.session.stim_path is not None
+            if config_model.session.stim_path is not None
             else "N/A",
             "overlap_with_functional": len(np.intersect1d(valid_units, functional_only_units))
-            if cfg.session.stim_path is not None
+            if config_model.session.stim_path is not None
             else "N/A",
             "overlap_with_stability": len(np.intersect1d(valid_units, stability_only_units)),
             "functional_only_exclusive": len(np.setdiff1d(functional_only_units, valid_units))
-            if cfg.session.stim_path is not None
+            if config_model.session.stim_path is not None
             else "N/A",
             "current_method_exclusive": len(np.setdiff1d(valid_units, functional_only_units))
-            if cfg.session.stim_path is not None
+            if config_model.session.stim_path is not None
             else "N/A",
         },
         "quality_thresholds": {
-            "presence_ratio": cfg.export.quality_thresholds.presence_ratio,
-            "good_spikes_fraction": cfg.export.quality_thresholds.good_spikes_fraction,
-            "variance_explained": cfg.export.quality_thresholds.variance_explained,
-            "loo_slope": cfg.export.quality_thresholds.loo_slope,
+            "presence_ratio": config_model.export.quality_thresholds.presence_ratio,
+            "good_spikes_fraction": config_model.export.quality_thresholds.good_spikes_fraction,
+            "variance_explained": config_model.export.quality_thresholds.variance_explained,
+            "loo_slope": config_model.export.quality_thresholds.loo_slope,
         },
         "criteria_used": {
-            "stability": cfg.export.use_stability_criteria,
-            "functional": cfg.export.use_functional_criteria,
+            "stability": config_model.export.use_stability_criteria,
+            "functional": config_model.export.use_functional_criteria,
         },
         "quality_statistics": {
             "presence_ratio": {
@@ -961,28 +1001,28 @@ def create_export_report(
             },
             "variance_explained": {
                 "mean": float(cluster_summary["variance_explained"].mean())
-                if cfg.session.stim_path is not None
+                if config_model.session.stim_path is not None
                 else "N/A",
                 "std": float(cluster_summary["variance_explained"].std())
-                if cfg.session.stim_path is not None
+                if config_model.session.stim_path is not None
                 else "N/A",
                 "min": float(cluster_summary["variance_explained"].min())
-                if cfg.session.stim_path is not None
+                if config_model.session.stim_path is not None
                 else "N/A",
                 "max": float(cluster_summary["variance_explained"].max())
-                if cfg.session.stim_path is not None
+                if config_model.session.stim_path is not None
                 else "N/A",
                 "median": float(cluster_summary["variance_explained"].median())
-                if cfg.session.stim_path is not None
+                if config_model.session.stim_path is not None
                 else "N/A",
             },
             "loo_slope": {
-                "mean": float(np.nanmean(cluster_summary["loo_slope"])) if cfg.session.stim_path is not None else "N/A",
-                "std": float(np.nanstd(cluster_summary["loo_slope"])) if cfg.session.stim_path is not None else "N/A",
-                "min": float(np.nanmin(cluster_summary["loo_slope"])) if cfg.session.stim_path is not None else "N/A",
-                "max": float(np.nanmax(cluster_summary["loo_slope"])) if cfg.session.stim_path is not None else "N/A",
+                "mean": float(np.nanmean(cluster_summary["loo_slope"])) if config_model.session.stim_path is not None else "N/A",
+                "std": float(np.nanstd(cluster_summary["loo_slope"])) if config_model.session.stim_path is not None else "N/A",
+                "min": float(np.nanmin(cluster_summary["loo_slope"])) if config_model.session.stim_path is not None else "N/A",
+                "max": float(np.nanmax(cluster_summary["loo_slope"])) if config_model.session.stim_path is not None else "N/A",
                 "median": float(np.nanmedian(cluster_summary["loo_slope"]))
-                if cfg.session.stim_path is not None
+                if config_model.session.stim_path is not None
                 else "N/A",
             },
         },
@@ -994,7 +1034,7 @@ def create_export_report(
     cluster_summary.iloc[stability_only_units].to_csv(output_dir / "cluster_summary_stability_only.csv", index=False)
 
     # Save cross-tabulation tables
-    if cfg.session.stim_path is not None and cfg.export.use_functional_criteria:
+    if config_model.session.stim_path is not None and config_model.export.use_functional_criteria:
         cross_tab.to_csv(output_dir / "functional_vs_stability_crosstab.csv")
         current_vs_functional.to_csv(output_dir / "current_vs_functional_crosstab.csv")
         cluster_summary.iloc[functional_only_units].to_csv(
@@ -1010,7 +1050,7 @@ def create_export_report(
 
     # Create a summary text report for easy reading
     # Build functional metrics section based on availability
-    if cfg.session.stim_path is not None:
+    if config_model.session.stim_path is not None:
         functional_section = f"""
 Units that would be exported (functional-only): {report_data["unit_counts"]["functional_only_method"]}
 
@@ -1023,10 +1063,10 @@ Functional-only exclusive units: {report_data["method_comparison"]["functional_o
 Current method exclusive units: {report_data["method_comparison"]["current_method_exclusive"]}
 
 Thresholds:
-- Presence ratio: {cfg.export.quality_thresholds.presence_ratio}
-- Good spikes fraction: {cfg.export.quality_thresholds.good_spikes_fraction}
-- Variance explained: {cfg.export.quality_thresholds.variance_explained}
-- LOO slope: {cfg.export.quality_thresholds.loo_slope}"""
+- Presence ratio: {config_model.export.quality_thresholds.presence_ratio}
+- Good spikes fraction: {config_model.export.quality_thresholds.good_spikes_fraction}
+- Variance explained: {config_model.export.quality_thresholds.variance_explained}
+- LOO slope: {config_model.export.quality_thresholds.loo_slope}"""
     else:
         functional_section = f"""
 Units that would be exported (functional-only): N/A (no stimulus data)
@@ -1036,8 +1076,8 @@ Method Comparison:
 Functional metrics not available (no stimulus data)
 
 Thresholds:
-- Presence ratio: {cfg.export.quality_thresholds.presence_ratio}
-- Good spikes fraction: {cfg.export.quality_thresholds.good_spikes_fraction}
+- Presence ratio: {config_model.export.quality_thresholds.presence_ratio}
+- Good spikes fraction: {config_model.export.quality_thresholds.good_spikes_fraction}
 - Variance explained: N/A (no stimulus data)
 - LOO slope: N/A (no stimulus data)"""
 
@@ -1046,8 +1086,8 @@ Neural Data Export Summary Report
 ===============================
 
 Export Date: {report_data["export_timestamp"]}
-Session: {cfg.session.name}
-Session Start Time: {cfg.session.session_start_time}
+Session: {config_model.session.name}
+Session Start Time: {config_model.session.session_start_time}
 
 Unit Counts:
 -----------
@@ -1057,8 +1097,8 @@ Units that would be exported (stability-only): {report_data["unit_counts"]["stab
 
 Quality Criteria Used:
 ---------------------
-Stability criteria: {cfg.export.use_stability_criteria}
-Functional criteria: {cfg.export.use_functional_criteria}
+Stability criteria: {config_model.export.use_stability_criteria}
+Functional criteria: {config_model.export.use_functional_criteria}
 
 Unit Breakdown by KiloSort Label:
 --------------------------------
@@ -1083,11 +1123,18 @@ def check_and_load_no_filtering_export(output_dir: Path, cfg: DictConfig) -> Opt
     Returns:
         DataFrame with all computed metrics if no_filtering export exists, None otherwise
     """
-    spike_paths = ensure_spike_path_is_list(cfg.session.spike_path)
+    # Validate config with Pydantic model
+    try:
+        config_model = validate_config_with_pydantic(cfg)
+    except ValidationError as e:
+        logger.error(f"Configuration validation failed in check_and_load_no_filtering_export: {e}")
+        raise
+    
+    spike_paths = ensure_spike_path_is_list(config_model.session.spike_path)
 
     # For single probe, use the original logic
     if len(spike_paths) == 1:
-        no_filtering_path = output_dir / f"responses_{cfg.export.target_sampling_rate}Hz_no_filtering"
+        no_filtering_path = output_dir / f"responses_{config_model.export.target_sampling_rate}Hz_no_filtering"
         meta_path = no_filtering_path / "meta"
         summary_file = meta_path / "unit_summary.csv"
 
@@ -1107,7 +1154,7 @@ def check_and_load_no_filtering_export(output_dir: Path, cfg: DictConfig) -> Opt
             ]
 
             # Add functional columns only if stimulus data is available
-            if cfg.session.stim_path is not None:
+            if config_model.session.stim_path is not None:
                 expected_columns.extend(["variance_explained", "loo_slope"])
 
             # Add temporal features columns if they exist
@@ -1148,7 +1195,7 @@ def check_and_load_no_filtering_export(output_dir: Path, cfg: DictConfig) -> Opt
 
     # For multi-probe sessions, check if concatenated export exists
     else:
-        no_filtering_path = output_dir / f"responses_{cfg.export.target_sampling_rate}Hz_no_filtering"
+        no_filtering_path = output_dir / f"responses_{config_model.export.target_sampling_rate}Hz_no_filtering"
         meta_path = no_filtering_path / "meta"
         summary_file = meta_path / "unit_summary.csv"
 
@@ -1170,7 +1217,7 @@ def check_and_load_no_filtering_export(output_dir: Path, cfg: DictConfig) -> Opt
             ]
 
             # Add functional columns only if stimulus data is available
-            if cfg.session.stim_path is not None:
+            if config_model.session.stim_path is not None:
                 expected_columns.extend(["variance_explained", "loo_slope"])
 
             # Add temporal features columns if they exist
@@ -1222,12 +1269,17 @@ def check_and_load_no_filtering_export(output_dir: Path, cfg: DictConfig) -> Opt
 
 
 def is_no_filtering_config(cfg: DictConfig) -> bool:
-    """Check if the current configuration represents a no_filtering export."""
-    return (
-        not cfg.export.use_functional_criteria
-        and not cfg.export.use_stability_criteria
-        and not cfg.export.use_regularity_criteria
-    )
+    """Check if the current configuration represents a no_filtering export using Pydantic model."""
+    try:
+        config_model = validate_config_with_pydantic(cfg)
+        return (
+            not config_model.export.use_functional_criteria
+            and not config_model.export.use_stability_criteria
+            and not config_model.export.use_regularity_criteria
+        )
+    except ValidationError:
+        # If validation fails, we assume it's not a no_filtering config
+        return False
 
 
 def bin_spikes_for_units(
@@ -1287,8 +1339,15 @@ def save_no_filtering_export(
     cfg: DictConfig,
     total_duration_ms: float,
 ) -> None:
-    """Save the no_filtering export with all computed metrics."""
-    no_filtering_path = output_dir / f"responses_{cfg.export.target_sampling_rate}Hz_no_filtering"
+    """Save the no_filtering export with all computed metrics using Pydantic model."""
+    # Validate config with Pydantic model
+    try:
+        config_model = validate_config_with_pydantic(cfg)
+    except ValidationError as e:
+        logger.error(f"Configuration validation failed in save_no_filtering_export: {e}")
+        raise
+        
+    no_filtering_path = output_dir / f"responses_{config_model.export.target_sampling_rate}Hz_no_filtering"
 
     logger.info(f"Saving no_filtering export to {no_filtering_path}")
 
@@ -1345,37 +1404,51 @@ def main(cfg: DictConfig) -> None:
     # Set up environment
     os.environ["ENABLE_NPYX_CACHE"] = "false"
 
+    # Validate configuration with Pydantic models
+    try:
+        config_model = validate_config_with_pydantic(cfg)
+        logger.info("Configuration validated successfully with Pydantic models")
+    except ValidationError as e:
+        logger.error(f"Configuration validation failed: {e}")
+        raise
+
     db_modules = setup_database(cfg)
 
     if is_auto_discovery_mode(cfg):
         logger.info("Querying database for session information")
         cfg = auto_discover_session_info(cfg, db_modules)
 
-    # Validate session configuration
-    validate_session_config(cfg)
+    # Validate session configuration using Pydantic model
+    # The Pydantic model already validates required fields, so we can skip the manual validation
+    # but we'll keep the logging part
+    logger.info(f"Session configuration validated: {config_model.session.name}")
+    logger.info(f"  Session start time: {config_model.session.session_start_time}")
+    logger.info(f"  Subject ID: {config_model.session.subject_id}")
+    logger.info(f"  Spike path(s): {config_model.session.spike_path}")
+    logger.info(f"  Stimulus path: {config_model.session.stim_path}")
 
     # Set up output directories
     # Save export data and logs in separate locations
-    output_dir = Path(cfg.export.output_base_dir) / f"{cfg.session.session_start_time}_{cfg.export.suffix}"
+    output_dir = Path(config_model.export.output_base_dir) / f"{config_model.session.session_start_time}_{config_model.export.suffix}"
     output_dir.mkdir(exist_ok=True, parents=True)
 
     # Create separate log directory in a different location
-    log_base_dir = Path(cfg.export.output_base_dir).parent / "export_logs"
+    log_base_dir = Path(config_model.export.output_base_dir).parent / "export_logs"
     session_log_dir = (
-        log_base_dir / f"{cfg.session.session_start_time}_{cfg.export.suffix}" / str(cfg.export.export_suffix)
+        log_base_dir / f"{config_model.session.session_start_time}_{config_model.export.suffix}" / str(config_model.export.export_suffix)
     )
     session_log_dir.mkdir(exist_ok=True, parents=True)
 
     # Set up comprehensive logging
-    session_name = f"{cfg.session.session_start_time}"
+    session_name = f"{config_model.session.session_start_time}"
     setup_logging(session_log_dir, session_name)
 
-    logger.info(f"Starting neural data export with config: {cfg.session.name}")
+    logger.info(f"Starting neural data export with config: {config_model.session.name}")
     logger.info(f"Export data will be saved to: {output_dir}")
     logger.info(f"Logs and reports will be saved to: {session_log_dir}")
 
-    # Validate configuration constraints
-    if cfg.export.compute_report and not cfg.export.use_stability_criteria:
+    # Validate configuration constraints using Pydantic model
+    if config_model.export.compute_report and not config_model.export.use_stability_criteria:
         raise ValueError(
             "compute_report=True requires use_stability_criteria=True. "
             "Stability metrics are needed for comprehensive reporting but are expensive to compute. "
@@ -1383,7 +1456,7 @@ def main(cfg: DictConfig) -> None:
         )
 
     # Validate functional criteria availability
-    if cfg.export.use_functional_criteria and cfg.session.stim_path is None:
+    if config_model.export.use_functional_criteria and config_model.session.stim_path is None:
         logger.warning(
             "Functional criteria requested but no stimulus data available. "
             "Functional filtering will be skipped. Consider setting use_functional_criteria: false."
@@ -1402,13 +1475,13 @@ def main(cfg: DictConfig) -> None:
         logger.info("Current config is no_filtering and no_filtering export already exists - skipping duplicate export")
         return
 
-    response_path = output_dir / f"responses_{cfg.export.target_sampling_rate}Hz"
-    if cfg.export.export_suffix:
-        response_path = response_path.with_name(f"{response_path.name}_{cfg.export.export_suffix}")
+    response_path = output_dir / f"responses_{config_model.export.target_sampling_rate}Hz"
+    if config_model.export.export_suffix:
+        response_path = response_path.with_name(f"{response_path.name}_{config_model.export.export_suffix}")
 
     # Load stimulus data
-    if cfg.session.stim_path is not None and cfg.export.use_functional_criteria:
-        sr, stimParams, pixel_per_deg = load_stimulus_data(cfg.session.stim_path)
+    if config_model.session.stim_path is not None and config_model.export.use_functional_criteria:
+        sr, stimParams, pixel_per_deg = load_stimulus_data(config_model.session.stim_path)
         trials, trial_valids, trial_types = load_and_process_trials(sr)
         logger.info(f"Loaded {len(trials)} trials, {np.sum(trial_valids)} valid")
     else:
@@ -1417,19 +1490,19 @@ def main(cfg: DictConfig) -> None:
         trial_types = None
 
     # Handle multiple spike paths (probes)
-    spike_paths = ensure_spike_path_is_list(cfg.session.spike_path)
+    spike_paths = ensure_spike_path_is_list(config_model.session.spike_path)
     logger.info(f"Processing {len(spike_paths)} probe(s): {[extract_probe_id(p) for p in spike_paths]}")
 
     # Get probe-specific sampling rates (and validate consistency)
-    probe_sampling_rates = get_session_sampling_rates(db_modules, cfg.session.session_start_time, spike_paths)
+    probe_sampling_rates = get_session_sampling_rates(db_modules, config_model.session.session_start_time, spike_paths)
 
     # Calculate recording duration (estimate from probes)
     # Use first probe's sampling rate for duration estimation (should be consistent across probes)
-    representative_fs = list(probe_sampling_rates.values())[0] if probe_sampling_rates else cfg.export.default_fs
+    representative_fs = list(probe_sampling_rates.values())[0] if probe_sampling_rates else config_model.export.default_fs
 
     if len(spike_paths) == 1:
         probe_id = extract_probe_id(spike_paths[0])
-        probe_fs, ephys_offset, ephys_slope = get_probe_parameters(db_modules, cfg.session.session_start_time, probe_id)
+        probe_fs, ephys_offset, ephys_slope = get_probe_parameters(db_modules, config_model.session.session_start_time, probe_id)
         spike_times_temp, _, _ = load_spike_data(spike_paths[0])
         spike_times_norm_ms_temp, _ = normalize_spike_times(spike_times_temp, probe_fs, ephys_offset, ephys_slope)
         total_duration_ms = int(np.ceil(spike_times_norm_ms_temp.max())) + 1000
@@ -1440,7 +1513,7 @@ def main(cfg: DictConfig) -> None:
         for spike_path in spike_paths:
             probe_id = extract_probe_id(spike_path)
             probe_fs, ephys_offset, ephys_slope = get_probe_parameters(
-                db_modules, cfg.session.session_start_time, probe_id
+                db_modules, config_model.session.session_start_time, probe_id
             )
             spike_times_temp, _, _ = load_spike_data(spike_path)
             spike_times_norm_ms_temp, _ = normalize_spike_times(spike_times_temp, probe_fs, ephys_offset, ephys_slope)
@@ -1471,7 +1544,7 @@ def main(cfg: DictConfig) -> None:
             for spike_path in spike_paths:
                 probe_id = extract_probe_id(spike_path)
                 probe_fs, ephys_offset, ephys_slope = get_probe_parameters(
-                    db_modules, cfg.session.session_start_time, probe_id
+                    db_modules, config_model.session.session_start_time, probe_id
                 )
                 spike_times, spike_clusters, _ = load_spike_data(spike_path)
                 spike_times_norm_ms, spike_times_norm_samples = normalize_spike_times(
@@ -1506,9 +1579,9 @@ def main(cfg: DictConfig) -> None:
                     spike_path,
                     cfg,
                     db_modules,
-                    trials if cfg.session.stim_path is not None else None,
-                    trial_types if cfg.session.stim_path is not None else None,
-                    trial_valids if cfg.session.stim_path is not None else None,
+                    trials if config_model.session.stim_path is not None else None,
+                    trial_types if config_model.session.stim_path is not None else None,
+                    trial_valids if config_model.session.stim_path is not None else None,
                     total_duration_s,
                 )
             )
@@ -1534,9 +1607,9 @@ def main(cfg: DictConfig) -> None:
             cluster_summary["cluster_id"].values,
             spike_times_by_unit_samples,
             representative_fs,
-            cfg.export.target_sampling_rate,
+            config_model.export.target_sampling_rate,
             total_duration_s,
-            cfg.stability.enforce_refractory_period,
+            config_model.stability.enforce_refractory_period,
             "Binning all spikes for no_filtering",
         )
 
@@ -1557,9 +1630,9 @@ def main(cfg: DictConfig) -> None:
         valid_unit_ids,
         spike_times_by_unit_samples,
         representative_fs,
-        cfg.export.target_sampling_rate,
+        config_model.export.target_sampling_rate,
         total_duration_s,
-        cfg.stability.enforce_refractory_period,
+        config_model.stability.enforce_refractory_period,
         "Binning spikes for export",
     )
 
@@ -1572,7 +1645,7 @@ def main(cfg: DictConfig) -> None:
     )
 
     # Create export report (save in log directory, separate from data)
-    if cfg.export.compute_report:
+    if config_model.export.compute_report:
         logger.info("Creating comprehensive export report...")
         create_export_report(cluster_summary, valid_units, cfg, session_log_dir)
         logger.info(f"Report and logs saved to: {session_log_dir}")
