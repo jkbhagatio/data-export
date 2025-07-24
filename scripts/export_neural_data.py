@@ -6,6 +6,7 @@ Exports neural spike data with configurable quality criteria and stimulus inform
 
 import logging
 import os
+import pprint
 import warnings
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple, Union
@@ -298,6 +299,9 @@ def setup_database(cfg: DictConfig) -> Optional[Tuple]:
     # Validate config with Pydantic model
     try:
         config_model = validate_config_with_pydantic(cfg)
+        # Pretty print the validated config
+        logger.info("Database configuration:")
+        logger.info(pprint.pformat(config_model.database.model_dump(), indent=2, width=100))
     except ValidationError as e:
         logger.error(f"Configuration validation failed in setup_database: {e}")
         raise
@@ -1408,6 +1412,9 @@ def main(cfg: DictConfig) -> None:
     try:
         config_model = validate_config_with_pydantic(cfg)
         logger.info("Configuration validated successfully with Pydantic models")
+        # Pretty print the validated config
+        logger.info("Validated configuration:")
+        logger.info(pprint.pformat(config_model.model_dump(), indent=2, width=100))
     except ValidationError as e:
         logger.error(f"Configuration validation failed: {e}")
         raise
