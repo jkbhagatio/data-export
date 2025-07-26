@@ -36,7 +36,9 @@ def process_gaze_data(
     stim_path: str,
     beh_offset: float,
     beh_path: str,
-    video_downscale_factor: float
+    video_downscale_factor: float,
+    blink_detection: Optional[bool] = False,
+    blink_acc_threshold: Optional[float] = 1e5,
 ) -> Tuple[np.ndarray, np.ndarray]:
     """
     Process gaze data from behavioral tracking.
@@ -51,14 +53,24 @@ def process_gaze_data(
         Tuple of (eye_data, timestamps)
     """
     from gaze_analysis.gaze import get_eye_position
-    
-    out = get_eye_position(
-        stim_path=stim_path,
-        beh_offset=beh_offset,
-        beh_path=beh_path, 
-        as_df=True,
-        blink_detection=False
-    )
+
+    if not blink_detection:
+        out = get_eye_position(
+            stim_path=stim_path,
+            beh_offset=beh_offset,
+            beh_path=beh_path,
+            as_df=True,
+            blink_detection=False
+        )
+    else:
+        out = get_eye_position(
+            stim_path=stim_path,
+            beh_offset=beh_offset,
+            beh_path=beh_path,
+            as_df=True,
+            blink_detection=True,
+            blink_acc_threshold=blink_acc_threshold
+        )
     eh = np.array(out[0]["eh_px"] / (2 * video_downscale_factor))  # 3840 => 1920 => 420
     ev = np.array(out[0]["ev_px"] / (2 * video_downscale_factor))  # 2160 => 1080 => 236
     pupil_volt = np.array(out[0]["pupil_volt"])
@@ -158,13 +170,16 @@ def create_blinks_directory(outpath: Path) -> None:
     subpath.mkdir(exist_ok=True, parents=True)
 
 
-def export_gaze_data(cfg: DictConfig, outpath: Path) -> None:
+def export_gaze_data(cfg: DictConfig, outpath: Path, stim_path: str, beh_path: str, behav_offset: float) -> None:
     """
     Export gaze data from behavioral tracking.
     
     Args:
         cfg: Configuration object
         outpath: Output path
+        stim_path: Stimulus path
+        beh_path: Behavior path
+        behav_offset: Behavior offset
     """
     # Extract gaze config parameters
     gaze_cfg = cfg.gaze
@@ -172,10 +187,12 @@ def export_gaze_data(cfg: DictConfig, outpath: Path) -> None:
     
     # Process gaze data
     eye_data, times = process_gaze_data(
-        stim_path=cfg.session.stim_path,
-        beh_offset=cfg.session.behav_offset,
-        beh_path=cfg.session.beh_path,
-        video_downscale_factor=video_downscale_factor
+        stim_path=stim_path,
+        beh_offset=behav_offset,
+        beh_path=beh_path,
+        video_downscale_factor=video_downscale_factor,
+        blink_detection=gaze_cfg.blink_detection,
+        blink_acc_threshold=gaze_cfg.blink_acc_threshold,
     )
     
     # Create metadata

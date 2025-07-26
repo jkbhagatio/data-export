@@ -361,17 +361,15 @@ def save_screen_timestamps(outpath: Path, timestamps: List[float]) -> None:
     np.save(filename, np.array(timestamps))
 
 
-def export_screen_data(cfg: DictConfig, outpath: Path) -> None:
+def export_screen_data(cfg: DictConfig, outpath: Path, stim_path: str) -> None:
     """
     Export screen data from stimulus videos.
     
     Args:
         cfg: Configuration object
         outpath: Output path
+        stim_path: Stimulus path
     """
-    import datajoint as dj
-    acq = dj.create_virtual_module('enigma_acq', 'enigma_acq')
-    
     # Extract screen config parameters
     screen_cfg = cfg.screen
     frame_t_min = screen_cfg.frame_t_min
@@ -384,13 +382,7 @@ def export_screen_data(cfg: DictConfig, outpath: Path) -> None:
     pre_stim_gray_s = screen_cfg.pre_stim_gray_s
     post_stim_gray_s = screen_cfg.post_stim_gray_s
     gray_value = screen_cfg.gray_value
-    
-    # Get session data
-    tables = (acq.Sessions * acq.Ephys * acq.MultiNPTimeToTimestamps * acq.Stimulation * acq.BehaviorTraces)
-    session_data = (tables & dict(session_start_time=cfg.session.session_start_time)).fetch(as_dict=True)[0]
-    
-    stim_path = session_data["stim_path"]
-    stim_path = f'/mnt/stor01/{stim_path}/FreeViewingVideoExperimentSynched.mat'
+
     sr = StimReader(stim_path)
     
     # Get good trials
