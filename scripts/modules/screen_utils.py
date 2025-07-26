@@ -237,10 +237,6 @@ def add_video_frames(
     """
     num_frames = len(frames)
     
-    # Add timestamps
-    for frame_timestamp in trial_timestamps:
-        pass  # Timestamps are handled separately in the main function
-    
     yaml_file = {
         "modality": "video",
         "num_frames": num_frames,
@@ -303,32 +299,20 @@ def save_screen_statistics(outpath: Path, screen_content: List) -> None:
         np.save(filename, video_std)
 
 
-def save_screen_data_files(outpath: Path, meta_ymls: List[dict], screen_content: List) -> List[float]:
+def save_screen_data_files(outpath: Path, meta_ymls: List[dict], screen_content: List) -> None:
     """
-    Save screen data files and return timestamps.
+    Save screen data files.
     
     Args:
         outpath: Output path
         meta_ymls: List of metadata YAML entries
         screen_content: List of screen content
-    
-    Returns:
-        List of timestamps
     """
-    timestamps = []
-    
     subpath_meta = outpath / "screen" / "meta"
     subpath_meta.mkdir(exist_ok=True, parents=True)
     
     subpath_data = outpath / "screen" / "data"
     subpath_data.mkdir(exist_ok=True, parents=True)
-    
-    # Collect timestamps from meta_ymls
-    for yml in meta_ymls:
-        if "first_frame_idx" in yml:
-            # This is a simplified approach - in a real implementation, 
-            # you'd need to track actual timestamps from the processing
-            timestamps.append(float(yml["first_frame_idx"]))
     
     # Save files
     for i, (yml, data) in tqdm(enumerate(zip(meta_ymls, screen_content)), total=len(meta_ymls)):
@@ -342,8 +326,6 @@ def save_screen_data_files(outpath: Path, meta_ymls: List[dict], screen_content:
         # Save numpy arrays
         if data is not None:
             np.save(data_filename, data)
-    
-    return timestamps
 
 
 def save_screen_timestamps(outpath: Path, timestamps: List[float]) -> None:
@@ -481,7 +463,7 @@ def export_screen_data(cfg: DictConfig, outpath: Path, stim_path: str) -> None:
     save_screen_statistics(outpath, screen_content)
     save_screen_timestamps(outpath, timestamps)
     
-    # Save individual data files (this also returns timestamps, but we already have them)
+    # Save individual data files
     save_screen_data_files(outpath, meta_ymls, screen_content)
     
     logger.info(f"Screen data export completed. Processed {len(good_trials)} valid trials.")
