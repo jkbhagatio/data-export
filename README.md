@@ -14,17 +14,25 @@ The models help ensure configuration correctness and provide better IDE support.
 uv sync
 
 # Run unified export with config (neural data only)
-uv run python scripts/export.py --config-name=goliath_unified_export
+uv run python scripts/export.py
 
 # Override config parameters
-uv run python scripts/export.py --config-name=goliath_unified_export export.target_sampling_rate=50
+uv run python scripts/export.py export.target_sampling_rate=50
 
 # Run with gaze and screen data export enabled
 # (requires additional config parameters for gaze/screen data paths)
-uv run python scripts/export.py --config-name=goliath_unified_export session.export_gaze=true session.export_screen=true
+uv run python scripts/export.py session.export_gaze=true session.export_screen=true
+
+# Example with a custom session config (using auto-discovery mode)
+# This example exports data for a session identified by session_start_time and electrode_id
+uv run python scripts/export.py \
+  session.session_start_time=3829324039331 \
+  session.electrode_id=1 \
+  export.export_suffix=auto_discovery_example
 ```
 
-Create your own database config in `configs/database/user_<username>.yaml` with your credentials.
+Create your own database config in `configs/database/user_<your_username>.yaml` with your credentials.
+Alternatively, you can set `DJ_USER` and `DJ_PASS` environment variables.
 
 ## Structure
 
@@ -35,6 +43,7 @@ Utility functions have been moved to separate modules in `scripts/modules/` for 
 
 The project uses hierarchical YAML configuration files located in the `configs/` directory:
 
+- `configs/unified_export.yaml` - Main configuration file that includes other configs
 - `configs/session/` - Session-specific configurations
 - `configs/quality/` - Quality threshold configurations
 - `configs/database/` - Database connection configurations
@@ -42,3 +51,10 @@ The project uses hierarchical YAML configuration files located in the `configs/`
 - `configs/gaze/` - Gaze export parameters
 
 You can customize these configurations for your specific needs.
+The output directory follows the format: `animalID_sessionStartTime_portID` (e.g., `35_3829324039331_1`).
+
+## Auto-Discovery Mode
+
+The export script supports auto-discovery mode for sessions identified by `session_start_time` and `electrode_id`.
+When these parameters are provided in the session config, the script will automatically discover the session information from the database.
+
