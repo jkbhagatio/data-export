@@ -14,7 +14,7 @@ database:
 export:
   target_sampling_rate: 30
   export_suffix: "permissive_stability_criteria"
-  output_base_dir: "/mnt/stor02/enigma/modeling_pipeline/Goliath_sandbox_datasets"
+  output_base_dir: "/mnt/stor02/enigma/export_v0_1_0/Goliath_sandbox_datasets"
   suffix: "gaze"
 
   # Quality filtering options
