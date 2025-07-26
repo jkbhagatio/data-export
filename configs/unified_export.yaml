@@ -1,7 +1,7 @@
 # @package _global_
 
 defaults:
-  - session: goliath_unified
+  - session: default
   - quality: permissive
   - database: user_example # Use your own database config file
   - screen: default
@@ -17,7 +17,6 @@ export:
   target_sampling_rate: 30
   export_suffix: "permissive_stability_criteria"
   output_base_dir: "/mnt/stor02/enigma/modeling_pipeline/Goliath_sandbox_datasets"
-  suffix: "gaze"
 
   # Quality filtering options
   use_functional_criteria: false

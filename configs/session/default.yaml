@@ -2,6 +2,7 @@
 
 auto_discover: true # Finds session info and paths to spike sorting from database
 session_start_time: 3833563300374
+electrode_id: 1 # Port ID for the session, used for data retrieval (single electrode export)
 
 # Optional: Additional database restrictions for filtering
 database_restrictions:
@@ -16,3 +17,7 @@ subject_to_animal:
   "37": "Goliath"
 
 name: null # If not provided, auto-generated
+
+# Gaze and screen export options
+export_gaze: true
+export_screen: true
