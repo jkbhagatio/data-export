@@ -871,6 +871,10 @@ def setup_database(cfg: DictConfig):
 
     import datajoint as dj
     import os
+    from dotenv import load_dotenv
+    
+    # Load environment variables from .env file
+    load_dotenv()
     
     # Set database credentials, falling back to environment variables if not provided
     dj.config['database.host'] = config_model.database.host
