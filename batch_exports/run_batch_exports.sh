@@ -5,17 +5,38 @@
 
 # Define arrays for session parameters
 session_start_times=(
-  3831749303755
+  3832604827597
+  3832523516180
+  3832433151864
+  3832003544063
+  3833643399314
+  3833563300374
+  3833563300374
+  3833125858039
   # Add more session start times here
 )
 
 electrode_ids=(
+  1
+  1
+  1
+  1
+  1
+  1
   2
+  1
   # Add more electrode IDs here
 )
 
 brain_areas=(
-  "MT"
+  "V2"
+  "V2_V3d"
+  "V1"
+  "V1"
+  "VLPFC"
+  "TPO"
+  "V1"
+  "V1_V2"
   # Add more brain areas here
 )
 
