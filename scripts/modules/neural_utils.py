@@ -11,16 +11,12 @@ sys.path.append(str(Path(__file__).parent.parent.parent))
 
 import numpy as np
 import pandas as pd
-import scipy
-from gaze_analysis.stim import StimReader
 from joblib import Parallel, delayed
 from npyx.feat import temporal_features
 from npyx.spk_t import enforce_rp, train_quality
 from omegaconf import DictConfig, OmegaConf
 from pydantic import ValidationError
-from scipy import stats
 from tqdm import tqdm
-
 from schema.models import Config
 
 logger = logging.getLogger(__name__)
@@ -28,7 +24,7 @@ logger = logging.getLogger(__name__)
 
 def omegaconf_to_dict(cfg: DictConfig) -> dict:
     '''Convert OmegaConf config to a regular dictionary.'''
-    return DictConfig.to_container(cfg, resolve=True)
+    return OmegaConf.to_container(cfg, resolve=True)
 
 
 def validate_config_with_pydantic(cfg: DictConfig) -> Config:
@@ -169,7 +165,7 @@ def process_single_probe(
     )
 
     # Organize spikes by unit
-    spike_times_by_unit_ms, spike_times_by_unit_samples = organize_spikes_by_unit(
+    spike_times_by_unit_ms_orig, spike_times_by_unit_samples_orig = organize_spikes_by_unit(
         spike_times_norm_ms, spike_times_norm_samples, spike_clusters
     )
 
@@ -178,6 +174,10 @@ def process_single_probe(
     cluster_labels['probe_id'] = probe_id
     cluster_labels['original_unit_id'] = cluster_labels['cluster_id']
     cluster_labels['cluster_id'] = cluster_labels['cluster_id'].apply(lambda x: f'{probe_id}_{x}')
+    
+    # Create new dictionaries with updated unit IDs to match cluster_labels
+    spike_times_by_unit_ms = {f'{probe_id}_{unit_id}': times for unit_id, times in spike_times_by_unit_ms_orig.items()}
+    spike_times_by_unit_samples = {f'{probe_id}_{unit_id}': times for unit_id, times in spike_times_by_unit_samples_orig.items()}
 
     # Compute stability metrics for this probe
     logger.info(f'Computing stability metrics for probe {probe_id}...')
@@ -865,8 +865,6 @@ def setup_database(cfg: DictConfig):
     try:
         config_model = validate_config_with_pydantic(cfg)
         # Pretty print the validated config
-        logger.info('Database configuration:')
-        logger.info(OmegaConf.to_yaml(config_model.database))
     except ValidationError as e:
         logger.error(f'Configuration validation failed in setup_database: {e}')
         raise
@@ -965,6 +963,7 @@ def export_neural_data(cfg: DictConfig, db_modules, output_dir, config_model, se
         response_path = response_path.with_name(f'{response_path.name}_{config_model.export.export_suffix}')
 
     # Handle single spike path (single electrode)
+    config_model.session.spike_path
     spike_paths = ensure_spike_path_is_list(config_model.session.spike_path)
     if len(spike_paths) > 1:
         logger.info(f'Multiple spike paths found. Processing only the first one for single electrode export: {spike_paths[0]}')
