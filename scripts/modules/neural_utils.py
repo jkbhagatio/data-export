@@ -869,13 +869,11 @@ def setup_database(cfg: DictConfig):
         logger.error(f'Configuration validation failed in setup_database: {e}')
         raise
 
-    import datajoint as dj
     import os
     from dotenv import load_dotenv
-    
     # Load environment variables from .env file
     load_dotenv()
-    
+    import datajoint as dj
     # Set database credentials, falling back to environment variables if not provided
     dj.config['database.host'] = config_model.database.host
     dj.config['database.user'] = config_model.database.user or os.environ.get('DJ_USER')
