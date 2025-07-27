@@ -1,8 +1,9 @@
 # @package session
 
 auto_discover: true # Finds session info and paths to spike sorting from database
-session_start_time: 3833563300374
+session_start_time: 3833122526598
 electrode_id: 1 # Port ID for the session, used for data retrieval (single electrode export)
+brain_area: "V2"
 
 # Optional: Additional database restrictions for filtering
 database_restrictions:

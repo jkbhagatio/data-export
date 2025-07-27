@@ -9,18 +9,12 @@ import os
 import sys
 from pathlib import Path
 from typing import Optional, Tuple
+import hydra
+from omegaconf import DictConfig, OmegaConf, open_dict
+from pydantic import ValidationError
 
 # Add the project root to the path so we can import schema and modules
 sys.path.append(str(Path(__file__).parent.parent))
-
-import datajoint as dj
-import hydra
-import numpy as np
-import pandas as pd
-import yaml
-from omegaconf import DictConfig, OmegaConf, open_dict
-from pydantic import ValidationError
-from tqdm import tqdm
 
 # Import our utility modules
 from scripts.modules.neural_utils import (
@@ -110,7 +104,9 @@ def auto_discover_session_info(cfg: DictConfig, db_modules: Tuple) -> DictConfig
     # Extract stimulus path (should be the same across all sessions/probes)
     stim_paths = [s.get("stim_path") for s in sessions if s.get("stim_path")]
     if stim_paths:
-        session_info["stim_path"] = stim_paths[0]  # Use first non-null stim_path
+        stim_path = stim_paths[0]
+        stim_path = f'/mnt/stor01{stim_path}/FreeViewingVideoExperimentSynched.mat'
+        session_info["stim_path"] = stim_path  # Use first non-null stim_path
         logger.info(f"Found stimulus path: {session_info['stim_path']}")
     else:
         session_info["stim_path"] = None
@@ -174,11 +170,9 @@ def main(cfg: DictConfig) -> None:
 
     # Validate configuration with Pydantic models
     try:
-        config_model = validate_config_with_pydantic(cfg)
+        validate_config_with_pydantic(cfg)
         logger.info("Configuration validated successfully with Pydantic models")
         # Pretty print the validated config
-        logger.info("Validated configuration:")
-        logger.info(OmegaConf.to_yaml(config_model))
     except ValidationError as e:
         logger.error(f"Configuration validation failed: {e}")
         raise
@@ -189,37 +183,42 @@ def main(cfg: DictConfig) -> None:
         logger.info("Querying database for session information")
         cfg = auto_discover_session_info(cfg, db_modules)
 
+
     # Validate session configuration using Pydantic model
     validate_session_config(cfg)
+
+    from pprint import pprint
+    pprint(OmegaConf.to_container(cfg, resolve=True))
 
     # Set up output directories
     # Save export data and logs in separate locations
     # Create new output directory name format: animalID_sessionStartTime_portID
-    subject_id = config_model.session.subject_id
-    session_start_time = config_model.session.session_start_time
-    electrode_id = config_model.session.electrode_id
-    output_dir_name = f"{subject_id}_{session_start_time}_{electrode_id}"
+    subject_id = cfg.session.subject_id
+    session_start_time = cfg.session.session_start_time
+    electrode_id = cfg.session.electrode_id
+    brain_area = cfg.session.brain_area
+    output_dir_name = f"{subject_id}_{session_start_time}_{electrode_id}_{brain_area}"
     
-    output_dir = Path(config_model.export.output_base_dir) / output_dir_name
+    output_dir = Path(cfg.export.output_base_dir) / output_dir_name
     output_dir.mkdir(exist_ok=True, parents=True)
 
     # Create separate log directory in a different location
-    log_base_dir = Path(config_model.export.output_base_dir).parent / "export_logs"
+    log_base_dir = Path(cfg.export.output_base_dir).parent / "export_logs"
     session_log_dir = (
-        log_base_dir / output_dir_name / str(config_model.export.export_suffix)
+        log_base_dir / output_dir_name / str(cfg.export.export_suffix)
     )
     session_log_dir.mkdir(exist_ok=True, parents=True)
 
     # Set up comprehensive logging
-    session_name = f"{config_model.session.session_start_time}"
+    session_name = f"{cfg.session.session_start_time}"
     setup_logging(session_log_dir, session_name)
 
-    logger.info(f"Starting data export with config: {config_model.session.name}")
+    logger.info(f"Starting data export with config: {cfg.session.name}")
     logger.info(f"Export data will be saved to: {output_dir}")
     logger.info(f"Logs and reports will be saved to: {session_log_dir}")
 
     # Validate configuration constraints using Pydantic model
-    if config_model.export.compute_report and not config_model.export.use_stability_criteria:
+    if cfg.export.compute_report and not cfg.export.use_stability_criteria:
         raise ValueError(
             "compute_report=True requires use_stability_criteria=True. "
             "Stability metrics are needed for comprehensive reporting but are expensive to compute. "
@@ -227,45 +226,39 @@ def main(cfg: DictConfig) -> None:
         )
 
     # Validate functional criteria availability (but we won't use functional criteria since there are no test responses)
-    if config_model.export.use_functional_criteria and config_model.session.stim_path is None:
+    if cfg.export.use_functional_criteria and cfg.session.stim_path is None:
         logger.warning(
             "Functional criteria requested but no stimulus data available. "
             "Functional filtering will be skipped. Consider setting use_functional_criteria: false."
         )
 
-    # Process neural data export
-    export_neural_data(cfg, db_modules, output_dir, config_model, session_log_dir)
+    export_neural_data(cfg, db_modules, output_dir, cfg, session_log_dir)
 
     # Export gaze data if requested
-    if hasattr(config_model.session, 'export_gaze') and config_model.session.export_gaze:
+    if hasattr(cfg.session, 'export_gaze') and cfg.session.export_gaze:
         logger.info("Exporting gaze data...")
         try:
             # Adjust behavior path for mount directory
-            beh_path = config_model.session.beh_path
-            if hasattr(config_model.gaze, 'behavior_mnt_dir') and beh_path:
-                beh_path = beh_path.replace("/raw/", config_model.gaze.behavior_mnt_dir)
+            beh_path = cfg.session.beh_path
+            if hasattr(cfg.gaze, 'behavior_mnt_dir') and beh_path:
+                beh_path = beh_path.replace("/raw/", cfg.gaze.behavior_mnt_dir)
             
             export_gaze_data(
                 cfg, 
                 output_dir,
-                config_model.session.stim_path,
+                cfg.session.stim_path,
                 beh_path,
-                config_model.session.beh_offset
+                cfg.session.beh_offset
             )
             logger.info("Gaze data export completed successfully.")
         except Exception as e:
             logger.error(f"Failed to export gaze data: {e}")
 
     # Export screen data if requested
-    if hasattr(config_model.session, 'export_screen') and config_model.session.export_screen:
+    if hasattr(cfg.session, 'export_screen') and cfg.session.export_screen:
         logger.info("Exporting screen data...")
         try:
-            # Construct full stimulus path
-            stim_path = config_model.session.stim_path
-            if stim_path:
-                stim_path = f'/mnt/stor01/{stim_path}/FreeViewingVideoExperimentSynched.mat'
-            
-            export_screen_data(cfg, output_dir, stim_path)
+            export_screen_data(cfg, output_dir, cfg.session.stim_path)
             logger.info("Screen data export completed successfully.")
         except Exception as e:
             logger.error(f"Failed to export screen data: {e}")
