@@ -3,33 +3,12 @@ import logging
 from typing import Optional, Tuple
 
 import numpy as np
-import pandas as pd
 import yaml
 import scipy.io
-from gaze_analysis.utils.stim import StimReader
 from pathlib import Path
 from omegaconf import DictConfig, OmegaConf
 
 logger = logging.getLogger(__name__)
-
-
-def load_stimulus_data(stim_path: str) -> Tuple[object, dict, float]:
-    """Load and process stimulus data."""
-    if StimReader is None:
-        raise ImportError("gaze_analysis not available - cannot load stimulus data")
-
-    sr = StimReader(stim_path)
-    stim = scipy.io.loadmat(stim_path, struct_as_record=False, squeeze_me=True)
-    stimParams = stim["stim"]
-
-    monitor_width = stimParams.params.constants.monitorCenter[0] * 2
-    monitor_distance = stimParams.params.constants.monitorDistance
-    monitor_size = stimParams.params.constants.monitorSize[0]
-
-    # Calculate pixels per degree
-    pixel_per_deg = 1 / (np.degrees(np.arctan(monitor_size / (2 * monitor_distance))) * 2 / monitor_width)
-
-    return sr, stimParams, pixel_per_deg
 
 
 def process_gaze_data(
@@ -184,7 +163,7 @@ def export_gaze_data(cfg: DictConfig, outpath: Path, stim_path: str, beh_path: s
     # Extract gaze config parameters
     gaze_cfg = cfg.gaze
     video_downscale_factor = gaze_cfg.video_downscale_factor
-    
+
     # Process gaze data
     eye_data, times = process_gaze_data(
         stim_path=stim_path,
@@ -202,6 +181,5 @@ def export_gaze_data(cfg: DictConfig, outpath: Path, stim_path: str, beh_path: s
     save_gaze_data_file(outpath, eye_data)
     save_gaze_metadata_file(outpath, metadata)
     save_gaze_statistics(outpath, eye_data)
-    create_blinks_directory(outpath)
-    
+
     logger.info("Gaze data export completed successfully.")
