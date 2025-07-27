@@ -4,12 +4,14 @@ Unified Data Export Script
 Exports neural, gaze, and screen data with configurable parameters.
 """
 
+from typing import Optional, Tuple
 import logging
 import os
 import sys
 from pathlib import Path
-from typing import Optional, Tuple
 import hydra
+import json
+import numpy as np
 from omegaconf import DictConfig, OmegaConf, open_dict
 from pydantic import ValidationError
 
@@ -30,6 +32,19 @@ from scripts.modules.screen_utils import export_screen_data
 
 # Set up logging
 logger = logging.getLogger(__name__)
+
+
+class NumpyEncoder(json.JSONEncoder):
+    def default(self, obj):
+        if isinstance(obj, np.integer):
+            return int(obj)
+        elif isinstance(obj, np.floating):
+            return float(obj)
+        elif isinstance(obj, np.ndarray):
+            return obj.tolist()
+        elif isinstance(obj, tuple) and any(isinstance(x, np.integer) or isinstance(x, np.floating) for x in obj):
+            return tuple(int(x) if isinstance(x, np.integer) else float(x) if isinstance(x, np.floating) else x for x in obj)
+        return super().default(obj)
 
 
 def auto_discover_session_info(cfg: DictConfig, db_modules: Tuple) -> DictConfig:
@@ -201,6 +216,16 @@ def main(cfg: DictConfig) -> None:
     
     output_dir = Path(cfg.export.output_base_dir) / output_dir_name
     output_dir.mkdir(exist_ok=True, parents=True)
+
+    # dump a json meta file with session information
+    # Add entire config also to this meta file
+    meta_path = output_dir / "meta.json"
+    meta_data = {
+        "data_key": output_dir_name,
+        "config": OmegaConf.to_container(cfg, resolve=True)
+    }
+    with open(meta_path, 'w') as f:
+        json.dump(meta_data, f, indent=4, cls=NumpyEncoder)
 
     # Create separate log directory in a different location
     log_base_dir = Path(cfg.export.output_base_dir).parent / "export_logs"
