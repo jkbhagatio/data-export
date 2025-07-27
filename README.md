@@ -7,6 +7,23 @@ Export scripts to bridge between experimental data and modelling-ready datasets.
 This project now includes Pydantic models for configuration validation in the `schema/` directory.
 The models help ensure configuration correctness and provide better IDE support.
 
+## Environment Variables
+
+Create a `.env` file in the project root based on `.env.example` to store your DataJoint credentials:
+
+```bash
+cp .env.example .env
+```
+
+Then edit the `.env` file to add your credentials:
+
+```
+DJ_USER=your_username
+DJ_PASS=your_password
+```
+
+The application will automatically load these environment variables.
+
 ## Usage with uv
 
 ```bash
