@@ -73,6 +73,7 @@ class SessionConfig(BaseModel):
     auto_discover: bool = False
     name: Optional[str] = None
     session_start_time: int
+    brain_area: str
     electrode_id: int
     stim_path: Optional[str] = None
     spike_path: Optional[Union[str, List[str]]] = None

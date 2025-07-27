@@ -6,7 +6,6 @@ from typing import List, Optional, Tuple
 import cv2
 import numpy as np
 import yaml
-from gaze_analysis.utils.stim import StimReader
 from pathlib import Path
 from torchcodec.decoders import VideoDecoder
 from tqdm import tqdm
@@ -352,6 +351,8 @@ def export_screen_data(cfg: DictConfig, outpath: Path, stim_path: str) -> None:
         outpath: Output path
         stim_path: Stimulus path
     """
+    from gaze_analysis.utils.stim import StimReader
+
     # Extract screen config parameters
     screen_cfg = cfg.screen
     frame_t_min = screen_cfg.frame_t_min
