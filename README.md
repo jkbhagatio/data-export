@@ -51,6 +51,10 @@ uv run python scripts/export.py \
 Create your own database config in `configs/database/user_<your_username>.yaml` with your credentials.
 Alternatively, you can set `DJ_USER` and `DJ_PASS` environment variables.
 
+## Batch Exports
+
+For running multiple exports sequentially, see the `batch_exports/` directory which contains scripts for batch processing.
+
 ## Structure
 
 The project is now organized with a unified export script (`scripts/export.py`) that can export neural, gaze, and screen data.
@@ -74,4 +78,5 @@ The output directory follows the format: `animalID_sessionStartTime_portID` (e.g
 
 The export script supports auto-discovery mode for sessions identified by `session_start_time` and `electrode_id`.
 When these parameters are provided in the session config, the script will automatically discover the session information from the database.
+
 
