@@ -11,7 +11,7 @@ This directory contains scripts for running batch exports of neural data with di
 
 2. Run the script:
    ```bash
-   ./batch_exports/run_batch_exports.sh
+   ./batch_exports/run_export_buggy_sessions.sh
    ```
 
 The script will run each export sequentially, continuing to the next even if one fails.
