@@ -1,9 +1,0 @@
-# @package session
-
-name: "Session 3 - Free Viewing Video Experiment 1"
-session_start_time: 3820601818687
-stim_path: "/mnt/stor01/stimulation/Tarzan/2025-01-24_14-17-33/FreeViewingVideoExperimentSynched.mat"
-spike_path: "/mnt/stor01/processed/Tarzan/2025-01-24-14-16-58/sorter_output/"
-train_tier: "dynamic_train_free"
-test_tier: "static_test"
-subject_id: 34

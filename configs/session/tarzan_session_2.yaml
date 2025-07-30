@@ -1,9 +1,0 @@
-# @package session
-
-name: "Session 2 - Static Dynamic Fix Experiment"
-session_start_time: 3816880970883
-stim_path: "/mnt/stor01/stimulation/Tarzan/2024-12-12_12-45-18/StaticDynamicFixExperimentSynched.mat"
-spike_path: "/mnt/stor01/processed/Tarzan/2024-12-12-12-42-50/sorter_output/"
-train_tier: "dynamic_train"
-test_tier: "static_test"
-subject_id: 34

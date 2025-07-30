@@ -2,7 +2,9 @@
 
 # Create a new file in this folder with your database credentials
 # and name it user_<your_username>.yaml. It will be ignored by git.
+# Alternatively, you can set DJ_USER and DJ_PASS environment variables
+# and leave user/password empty here.
 host: "at-database3.stanford.edu"
-user: "your-username"
-password: "your-password"
+user: ""  # Will fallback to DJ_USER environment variable if empty
+password: ""  # Will fallback to DJ_PASS environment variable if empty
 schema_name: "enigma_acq"
