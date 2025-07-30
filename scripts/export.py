@@ -20,10 +20,16 @@ from pydantic import ValidationError
 sys.path.append(str(Path(__file__).parent.parent))
 
 # Import our utility modules
-from scripts.modules.gaze_utils import export_gaze_data
+from scripts.modules.gaze_utils import (
+    export_gaze_data,
+    find_behavior_path_with_tolerance,
+)
 from scripts.modules.neural_utils import (
+    check_export_success,
     export_neural_data,
+    find_path_with_timestamp_tolerance,
     is_auto_discovery_mode,
+    is_export_already_complete,
     setup_database,
     setup_logging,
     validate_config_with_pydantic,
@@ -33,62 +39,6 @@ from scripts.modules.screen_utils import export_screen_data
 
 # Set up logging
 logger = logging.getLogger(__name__)
-
-
-def find_path_with_timestamp_tolerance(base_template: str, ephys_time: str, tolerance_seconds: int = 1) -> str:
-    """
-    Find a file/directory path with timestamp tolerance to handle timing discrepancies.
-
-    Args:
-        base_template: Path template with {ephys_time} placeholder
-        ephys_time: Target timestamp string (e.g., "2025-06-11_14-51-55")
-        tolerance_seconds: Tolerance in seconds for timestamp matching (default: 1)
-
-    Returns:
-        str: The first existing path found, or the original path if none found
-
-    Logs warnings when exact match is not found but alternative is used.
-    """
-    # Try exact match first
-    exact_path = base_template.format(ephys_time=ephys_time)
-    if os.path.exists(exact_path):
-        return exact_path
-
-    logger.warning(f"Exact timestamp path not found: {exact_path}")
-
-    # Parse the timestamp and create ±tolerance_seconds variants
-    try:
-        # Split timestamp: "2025-06-11_14-51-55" -> "2025-06-11_14-51", "55"
-        datetime_part, second_str = ephys_time.rsplit("-", 1)
-        sec_int = int(second_str)
-
-        # Try variants within tolerance range
-        tested_variants = []
-        for delta in range(-tolerance_seconds, tolerance_seconds + 1):
-            if delta == 0:  # Skip exact match (already tried)
-                continue
-
-            new_sec = sec_int + delta
-            if 0 <= new_sec <= 59:  # Valid second range
-                new_sec_str = f"{new_sec:02d}"
-                variant_time = f"{datetime_part}-{new_sec_str}"
-                variant_path = base_template.format(ephys_time=variant_time)
-                tested_variants.append(variant_time)
-
-                if os.path.exists(variant_path):
-                    logger.warning(f"Using timestamp variant {variant_time} instead of exact {ephys_time}")
-                    logger.info(f"Found alternative path: {variant_path}")
-                    return variant_path
-
-        # Log all tested variants for debugging
-        logger.error(f"No valid path found within ±{tolerance_seconds}s tolerance. Tested variants: {tested_variants}")
-
-    except (ValueError, IndexError) as e:
-        logger.error(f"Failed to parse timestamp {ephys_time}: {e}")
-
-    # Return original path if no alternatives found (will likely cause downstream error)
-    logger.error(f"Returning original non-existent path: {exact_path}")
-    return exact_path
 
 
 class NumpyEncoder(json.JSONEncoder):
@@ -285,6 +235,11 @@ def main(cfg: DictConfig) -> None:
     output_dir = Path(cfg.export.output_base_dir) / output_dir_name
     output_dir.mkdir(exist_ok=True, parents=True)
 
+    # Check if export is already complete and can be skipped
+    if is_export_already_complete(output_dir, cfg):
+        logger.info(f"Export already completed for {output_dir_name} - skipping")
+        return
+
     # dump a json meta file with session information
     # Add entire config also to this meta file
     meta_path = output_dir / "meta.json"
@@ -331,6 +286,11 @@ def main(cfg: DictConfig) -> None:
             if hasattr(cfg.gaze, "behavior_mnt_dir") and beh_path:
                 beh_path = beh_path.replace("/raw/", cfg.gaze.behavior_mnt_dir)
 
+            # Apply fuzzy matching for behavior path timing discrepancies
+            if beh_path:
+                tolerance = cfg.session.get("timestamp_tolerance_seconds", 1)
+                beh_path = find_behavior_path_with_tolerance(beh_path, tolerance)
+
             export_gaze_data(cfg, output_dir, cfg.session.stim_path, beh_path, cfg.session.beh_offset)
             logger.info("Gaze data export completed successfully.")
         except Exception as e:
@@ -345,8 +305,17 @@ def main(cfg: DictConfig) -> None:
         except Exception as e:
             logger.error(f"Failed to export screen data: {e}")
 
-    logger.info(f"Export completed successfully. Data saved to: {output_dir}")
-    logger.info("Summary: See log directory for detailed export information.")
+    # Verify export success
+    success, missing_items = check_export_success(output_dir, cfg)
+
+    if success:
+        logger.info(f"Export completed successfully. Data saved to: {output_dir}")
+        logger.info("Summary: See log directory for detailed export information.")
+        sys.exit(0)
+    else:
+        logger.error(f"Export completed with missing components: {', '.join(missing_items)}")
+        logger.error(f"Export FAILED for {output_dir_name}")
+        sys.exit(1)
 
 
 if __name__ == "__main__":

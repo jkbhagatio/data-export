@@ -1,11 +1,13 @@
 """Pydantic models for data-export configuration."""
 
 from typing import Dict, List, Optional, Union
+
 from pydantic import BaseModel
 
 
 class DatabaseConfig(BaseModel):
     """Database configuration model."""
+
     host: str
     user: Optional[str] = None
     password: Optional[str] = None
@@ -14,6 +16,7 @@ class DatabaseConfig(BaseModel):
 
 class QualityThresholds(BaseModel):
     """Quality thresholds configuration model."""
+
     presence_ratio: float
     good_spikes_fraction: float
     variance_explained: float
@@ -23,6 +26,7 @@ class QualityThresholds(BaseModel):
 
 class ExportConfig(BaseModel):
     """Export configuration model."""
+
     target_sampling_rate: int
     export_suffix: str
     output_base_dir: str
@@ -32,22 +36,26 @@ class ExportConfig(BaseModel):
     compute_report: bool
     default_fs: int
     quality_thresholds: QualityThresholds
+    overwrite: bool = False
     save_dtype: Optional[str] = None
 
 
 class ProcessingConfig(BaseModel):
     """Processing configuration model."""
+
     n_jobs: int
 
 
 class StabilityConfig(BaseModel):
     """Stability configuration model."""
+
     presence_ratio_bin_size_s: int
     enforce_refractory_period: bool
 
 
 class ScreenConfig(BaseModel):
     """Screen export configuration model."""
+
     frame_t_min: float = 0.026
     frame_t_max: float = 0.04
     max_delta_pauses: float = 0.05
@@ -62,6 +70,7 @@ class ScreenConfig(BaseModel):
 
 class GazeConfig(BaseModel):
     """Gaze export configuration model."""
+
     video_downscale_factor: float = 3.0
     behavior_mnt_dir: str = "/mnt/scratch14/"
     blink_detection: bool = False
@@ -70,6 +79,7 @@ class GazeConfig(BaseModel):
 
 class SessionConfig(BaseModel):
     """Session configuration model."""
+
     auto_discover: bool = False
     name: Optional[str] = None
     session_start_time: int
@@ -90,6 +100,7 @@ class SessionConfig(BaseModel):
 
 class Config(BaseModel):
     """Main configuration model."""
+
     database: DatabaseConfig
     export: ExportConfig
     processing: ProcessingConfig

@@ -26,6 +26,9 @@ export:
   # Reporting options
   compute_report: true
 
+  # Overwrite existing exports
+  overwrite: false # Set to true to force re-computation of all data
+
   # Used as fallback
   default_fs: 30000
 
