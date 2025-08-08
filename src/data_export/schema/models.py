@@ -1,6 +1,7 @@
 """Pydantic models for data-export configuration."""
 
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
+import typing as t
 
 
 class DatabaseConfig(BaseModel):
@@ -70,7 +71,7 @@ class GazeConfig(BaseModel):
     """Gaze export configuration model."""
 
     video_downscale_factor: float = 3.0
-    behavior_mnt_dir: str | list[str] = ["/mnt/scratch14/"]
+    behavior_mnt_dir: list[str] = ["/mnt/scratch14/"]
     blink_detection: bool = False
     blink_acc_threshold: float = 1.5e5
 

@@ -9,6 +9,7 @@ set -o pipefail
 
 # Define arrays for session parameters
 session_start_times=(
+  3833122526598
   3832604827597
   3832523516180
   3832433151864
@@ -17,6 +18,8 @@ session_start_times=(
   3833563300374
   3833563300374
   3833125858039
+  3831749303755
+  3833206668351
   # Add more session start times here
 )
 
@@ -27,12 +30,16 @@ electrode_ids=(
   1
   1
   1
+  1
   2
   1
+  2
+  2
   # Add more electrode IDs here
 )
 
 brain_areas=(
+  "V2"
   "V2"
   "V2_V3d"
   "V1"
@@ -41,6 +48,8 @@ brain_areas=(
   "TPO"
   "V1"
   "V1_V2"
+  "MT"
+  "V3d"
   # Add more brain areas here
 )
 
