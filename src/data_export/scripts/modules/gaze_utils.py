@@ -3,7 +3,6 @@
 import logging
 import os
 from pathlib import Path
-from typing import Optional, Tuple
 
 import numpy as np
 import yaml
@@ -17,9 +16,9 @@ def process_gaze_data(
     beh_offset: float,
     beh_path: str,
     video_downscale_factor: float,
-    blink_detection: Optional[bool] = False,
-    blink_acc_threshold: Optional[float] = 1e5,
-) -> Tuple[np.ndarray, np.ndarray]:
+    blink_detection: bool | None = False,
+    blink_acc_threshold: float | None = 1e5,
+) -> tuple[np.ndarray, np.ndarray]:
     """
     Process gaze data from behavioral tracking.
 
@@ -36,7 +35,11 @@ def process_gaze_data(
 
     if not blink_detection:
         out = get_eye_position(
-            stim_path=stim_path, beh_offset=beh_offset, beh_path=beh_path, as_df=True, blink_detection=False
+            stim_path=stim_path,
+            beh_offset=beh_offset,
+            beh_path=beh_path,
+            as_df=True,
+            blink_detection=False,
         )
     else:
         out = get_eye_position(
@@ -146,7 +149,9 @@ def create_blinks_directory(outpath: Path) -> None:
     subpath.mkdir(exist_ok=True, parents=True)
 
 
-def export_gaze_data(cfg: DictConfig, outpath: Path, stim_path: str, beh_path: str, behav_offset: float) -> None:
+def export_gaze_data(
+    cfg: DictConfig, outpath: Path, stim_path: str, beh_path: str, behav_offset: float
+) -> None:
     """
     Export gaze data from behavioral tracking.
 
@@ -166,7 +171,9 @@ def export_gaze_data(cfg: DictConfig, outpath: Path, stim_path: str, beh_path: s
         if gaze_path.exists():
             all_files_exist = all((gaze_path / file).exists() for file in gaze_files)
             if all_files_exist:
-                logger.info("Gaze data already exists and overwrite is disabled - skipping gaze export")
+                logger.info(
+                    "Gaze data already exists and overwrite is disabled - skipping gaze export"
+                )
                 return
             else:
                 logger.info("Incomplete gaze data found - will re-export")
@@ -250,7 +257,9 @@ def find_behavior_path_with_tolerance(beh_path: str, tolerance_seconds: int = 1)
                 stim_variant = f"{stim_datetime_part}-{stim_sec_int:02d}"
 
                 # Create variant path
-                variant_path = beh_path.replace(session_time, session_variant).replace(stim_time, stim_variant)
+                variant_path = beh_path.replace(session_time, session_variant).replace(
+                    stim_time, stim_variant
+                )
                 variant_key = f"session:{session_variant}, stim:{stim_variant}"
                 tested_variants.append(variant_key)
 

@@ -1,7 +1,5 @@
 """Pydantic models for data-export configuration."""
 
-from typing import Dict, List, Optional, Union
-
 from pydantic import BaseModel
 
 
@@ -9,8 +7,8 @@ class DatabaseConfig(BaseModel):
     """Database configuration model."""
 
     host: str
-    user: Optional[str] = None
-    password: Optional[str] = None
+    user: str | None = None
+    password: str | None = None
     schema_name: str
 
 
@@ -37,7 +35,7 @@ class ExportConfig(BaseModel):
     default_fs: int
     quality_thresholds: QualityThresholds
     overwrite: bool = False
-    save_dtype: Optional[str] = None
+    save_dtype: str | None = None
 
 
 class ProcessingConfig(BaseModel):
@@ -81,21 +79,21 @@ class SessionConfig(BaseModel):
     """Session configuration model."""
 
     auto_discover: bool = False
-    name: Optional[str] = None
+    name: str | None = None
     session_start_time: int
     brain_area: str
     electrode_id: int
-    stim_path: Optional[str] = None
-    spike_path: Optional[Union[str, List[str]]] = None
-    train_tier: Optional[str] = None
-    test_tier: Optional[str] = None
-    subject_id: Optional[int] = None
-    beh_path: Optional[str] = None
-    beh_offset: Optional[float] = None
+    stim_path: str | None = None
+    spike_path: str | list[str] | None = None
+    train_tier: str | None = None
+    test_tier: str | None = None
+    subject_id: int | None = None
+    beh_path: str | None = None
+    beh_offset: float | None = None
     export_gaze: bool = False
     export_screen: bool = False
-    subject_to_animal: Optional[Dict[str, str]] = None
-    database_restrictions: Optional[Dict[str, Union[str, Dict[str, str]]]] = None
+    subject_to_animal: dict[str, str] | None = None
+    database_restrictions: dict[str, str | dict[str, str]] | None = None
 
 
 class Config(BaseModel):

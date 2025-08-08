@@ -30,6 +30,9 @@ The application will automatically load these environment variables.
 # Install dependencies
 uv sync
 
+# Install development dependencies (including ruff and mypy)
+uv sync --extra dev
+
 # Run unified export with config (neural data only)
 uv run python src/data_export/scripts/export.py
 
@@ -50,6 +53,26 @@ uv run python src/data_export/scripts/export.py \
 
 Create your own database config in `configs/database/user_<your_username>.yaml` with your credentials.
 Alternatively, you can set `DJ_USER` and `DJ_PASS` environment variables.
+
+## Development Tools
+
+This project uses `ruff` for formatting and linting.
+
+### Running Ruff
+
+```bash
+# Install development dependencies
+uv sync --extra dev
+
+# Check for formatting and linting issues
+uv run ruff check .
+
+# Automatically fix formatting and linting issues
+uv run ruff check . --fix
+
+# Format code
+uv run ruff format .
+```
 
 ## Batch Exports
 
