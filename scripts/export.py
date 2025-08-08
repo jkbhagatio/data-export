@@ -4,13 +4,14 @@ Unified Data Export Script
 Exports neural, gaze, and screen data with configurable parameters.
 """
 
-from typing import Optional, Tuple
+import json
 import logging
 import os
 import sys
 from pathlib import Path
+from typing import Tuple
+
 import hydra
-import json
 import numpy as np
 from omegaconf import DictConfig, OmegaConf, open_dict
 from pydantic import ValidationError
@@ -19,15 +20,21 @@ from pydantic import ValidationError
 sys.path.append(str(Path(__file__).parent.parent))
 
 # Import our utility modules
+from scripts.modules.gaze_utils import (
+    export_gaze_data,
+    find_behavior_path_with_tolerance,
+)
 from scripts.modules.neural_utils import (
+    check_export_success,
     export_neural_data,
+    find_path_with_timestamp_tolerance,
     is_auto_discovery_mode,
+    is_export_already_complete,
     setup_database,
     setup_logging,
     validate_config_with_pydantic,
     validate_session_config,
 )
-from scripts.modules.gaze_utils import export_gaze_data
 from scripts.modules.screen_utils import export_screen_data
 
 # Set up logging
@@ -43,7 +50,9 @@ class NumpyEncoder(json.JSONEncoder):
         elif isinstance(obj, np.ndarray):
             return obj.tolist()
         elif isinstance(obj, tuple) and any(isinstance(x, np.integer) or isinstance(x, np.floating) for x in obj):
-            return tuple(int(x) if isinstance(x, np.integer) else float(x) if isinstance(x, np.floating) else x for x in obj)
+            return tuple(
+                int(x) if isinstance(x, np.integer) else float(x) if isinstance(x, np.floating) else x for x in obj
+            )
         return super().default(obj)
 
 
@@ -68,7 +77,9 @@ def auto_discover_session_info(cfg: DictConfig, db_modules: Tuple) -> DictConfig
     electrode_id = cfg.session.electrode_id
     restrictions = cfg.session.get("database_restrictions", {})
 
-    logger.info(f"Auto-discovering session information for session_start_time: {session_start_time}, electrode_id: {electrode_id}")
+    logger.info(
+        f"Auto-discovering session information for session_start_time: {session_start_time}, electrode_id: {electrode_id}"
+    )
 
     base_query = acq.Sessions * acq.Ephys * acq.MultiNPTimeToTimestamps * acq.Stimulation * acq.BehaviorTraces
 
@@ -104,7 +115,9 @@ def auto_discover_session_info(cfg: DictConfig, db_modules: Tuple) -> DictConfig
     sessions = query.fetch(as_dict=True)
 
     if not sessions:
-        raise ValueError(f"No sessions found for session_start_time {session_start_time} with electrode_id {electrode_id} and given restrictions")
+        raise ValueError(
+            f"No sessions found for session_start_time {session_start_time} with electrode_id {electrode_id} and given restrictions"
+        )
 
     logger.info(f"Found {len(sessions)} session record(s)")
 
@@ -120,7 +133,7 @@ def auto_discover_session_info(cfg: DictConfig, db_modules: Tuple) -> DictConfig
     stim_paths = [s.get("stim_path") for s in sessions if s.get("stim_path")]
     if stim_paths:
         stim_path = stim_paths[0]
-        stim_path = f'/mnt/stor01{stim_path}/FreeViewingVideoExperimentSynched.mat'
+        stim_path = f"/mnt/stor01{stim_path}/FreeViewingVideoExperimentSynched.mat"
         session_info["stim_path"] = stim_path  # Use first non-null stim_path
         logger.info(f"Found stimulus path: {session_info['stim_path']}")
     else:
@@ -148,13 +161,18 @@ def auto_discover_session_info(cfg: DictConfig, db_modules: Tuple) -> DictConfig
     animal_map = cfg.session.get("subject_to_animal", {"35": "Malachi", "37": "Goliath"})
     animal = animal_map.get(str(session_info["subject_id"]), f"Subject_{session_info['subject_id']}")
 
-    # Build spike path for single electrode export
+    # Build spike path for single electrode export with fuzzy timestamp matching
     session = sessions[0]  # We're only exporting single electrode
     session_path = session["session_path"]
     ephys_time = session_path.split("/")[-1]
     probe = f"probe_{session['slot_id']}_{session['port_id']}"
-    
-    spike_path = f"/mnt/stor02/enigma/pipeline_output/{animal}/FreeViewingVideoExperiment/{ephys_time}/spike_sorting/{probe}/03_sorting/sorter_output"
+
+    # Use fuzzy matching for spike path with configurable tolerance
+    tolerance = cfg.session.get("timestamp_tolerance_seconds", 1)
+    spike_path_template = "/mnt/stor02/enigma/pipeline_output/{animal}/FreeViewingVideoExperiment/{ephys_time}/spike_sorting/{probe}/03_sorting/sorter_output"
+    base_template = spike_path_template.format(animal=animal, probe=probe, ephys_time="{ephys_time}")
+
+    spike_path = find_path_with_timestamp_tolerance(base_template, ephys_time, tolerance)
     session_info["spike_path"] = spike_path
     logger.info(f"Discovered spike path: {spike_path}")
 
@@ -198,11 +216,11 @@ def main(cfg: DictConfig) -> None:
         logger.info("Querying database for session information")
         cfg = auto_discover_session_info(cfg, db_modules)
 
-
     # Validate session configuration using Pydantic model
     validate_session_config(cfg)
 
     from pprint import pprint
+
     pprint(OmegaConf.to_container(cfg, resolve=True))
 
     # Set up output directories
@@ -213,25 +231,25 @@ def main(cfg: DictConfig) -> None:
     electrode_id = cfg.session.electrode_id
     brain_area = cfg.session.brain_area
     output_dir_name = f"{subject_id}_{session_start_time}_{electrode_id}_{brain_area}"
-    
+
     output_dir = Path(cfg.export.output_base_dir) / output_dir_name
     output_dir.mkdir(exist_ok=True, parents=True)
+
+    # Check if export is already complete and can be skipped
+    if is_export_already_complete(output_dir, cfg):
+        logger.info(f"Export already completed for {output_dir_name} - skipping")
+        return
 
     # dump a json meta file with session information
     # Add entire config also to this meta file
     meta_path = output_dir / "meta.json"
-    meta_data = {
-        "data_key": output_dir_name,
-        "config": OmegaConf.to_container(cfg, resolve=True)
-    }
-    with open(meta_path, 'w') as f:
+    meta_data = {"data_key": output_dir_name, "config": OmegaConf.to_container(cfg, resolve=True)}
+    with open(meta_path, "w") as f:
         json.dump(meta_data, f, indent=4, cls=NumpyEncoder)
 
     # Create separate log directory in a different location
     log_base_dir = Path(cfg.export.output_base_dir).parent / "export_logs"
-    session_log_dir = (
-        log_base_dir / output_dir_name / str(cfg.export.export_suffix)
-    )
+    session_log_dir = log_base_dir / output_dir_name / str(cfg.export.export_suffix)
     session_log_dir.mkdir(exist_ok=True, parents=True)
 
     # Set up comprehensive logging
@@ -260,27 +278,26 @@ def main(cfg: DictConfig) -> None:
     export_neural_data(cfg, db_modules, output_dir, cfg, session_log_dir)
 
     # Export gaze data if requested
-    if hasattr(cfg.session, 'export_gaze') and cfg.session.export_gaze:
+    if hasattr(cfg.session, "export_gaze") and cfg.session.export_gaze:
         logger.info("Exporting gaze data...")
         try:
             # Adjust behavior path for mount directory
             beh_path = cfg.session.beh_path
-            if hasattr(cfg.gaze, 'behavior_mnt_dir') and beh_path:
+            if hasattr(cfg.gaze, "behavior_mnt_dir") and beh_path:
                 beh_path = beh_path.replace("/raw/", cfg.gaze.behavior_mnt_dir)
-            
-            export_gaze_data(
-                cfg, 
-                output_dir,
-                cfg.session.stim_path,
-                beh_path,
-                cfg.session.beh_offset
-            )
+
+            # Apply fuzzy matching for behavior path timing discrepancies
+            if beh_path:
+                tolerance = cfg.session.get("timestamp_tolerance_seconds", 1)
+                beh_path = find_behavior_path_with_tolerance(beh_path, tolerance)
+
+            export_gaze_data(cfg, output_dir, cfg.session.stim_path, beh_path, cfg.session.beh_offset)
             logger.info("Gaze data export completed successfully.")
         except Exception as e:
             logger.error(f"Failed to export gaze data: {e}")
 
     # Export screen data if requested
-    if hasattr(cfg.session, 'export_screen') and cfg.session.export_screen:
+    if hasattr(cfg.session, "export_screen") and cfg.session.export_screen:
         logger.info("Exporting screen data...")
         try:
             export_screen_data(cfg, output_dir, cfg.session.stim_path)
@@ -288,8 +305,17 @@ def main(cfg: DictConfig) -> None:
         except Exception as e:
             logger.error(f"Failed to export screen data: {e}")
 
-    logger.info(f"Export completed successfully. Data saved to: {output_dir}")
-    logger.info("Summary: See log directory for detailed export information.")
+    # Verify export success
+    success, missing_items = check_export_success(output_dir, cfg)
+
+    if success:
+        logger.info(f"Export completed successfully. Data saved to: {output_dir}")
+        logger.info("Summary: See log directory for detailed export information.")
+        sys.exit(0)
+    else:
+        logger.error(f"Export completed with missing components: {', '.join(missing_items)}")
+        logger.error(f"Export FAILED for {output_dir_name}")
+        sys.exit(1)
 
 
 if __name__ == "__main__":
