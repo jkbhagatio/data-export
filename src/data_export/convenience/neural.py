@@ -6,12 +6,12 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 # Add the project root to the path so we can import schema
-sys.path.append(str(Path(__file__).parent.parent))
+sys.path.append(str(Path(__file__).parent.parent.parent))
 
 import numpy as np
 import pandas as pd
 
-from scripts.modules.neural_utils import (
+from data_export.scripts.modules.neural_utils import (
     extract_probe_id,
     get_probe_parameters,
     load_spike_data,

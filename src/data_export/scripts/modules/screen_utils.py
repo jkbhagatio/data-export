@@ -8,7 +8,6 @@ import cv2
 import numpy as np
 import yaml
 from omegaconf import DictConfig
-from torchcodec.decoders import VideoDecoder
 from tqdm import tqdm
 
 logger = logging.getLogger(__name__)
@@ -113,6 +112,19 @@ def process_video_frames(
     Returns:
         Tuple of (processed_frames, flip_times, total_frames)
     """
+    # Try to import VideoDecoder, but make it optional
+    try:
+        from torchcodec.decoders import VideoDecoder
+        TORCHCODEC_AVAILABLE = True
+    except ImportError as e:
+        logger.warning(f"torchcodec not available: {e}")
+        TORCHCODEC_AVAILABLE = False
+        VideoDecoder = None
+        
+    if not TORCHCODEC_AVAILABLE:
+        logger.warning("Skipping video frame processing - torchcodec not available")
+        return np.array([]), np.array([]), 0
+        
     all_frames = []
     n_frames = np.sum(frames_per_video)
 
@@ -351,6 +363,19 @@ def export_screen_data(cfg: DictConfig, outpath: Path, stim_path: str) -> None:
         outpath: Output path
         stim_path: Stimulus path
     """
+    # Try to import VideoDecoder, but make it optional
+    try:
+        from torchcodec.decoders import VideoDecoder
+        TORCHCODEC_AVAILABLE = True
+    except ImportError as e:
+        logger.warning(f"torchcodec not available: {e}")
+        TORCHCODEC_AVAILABLE = False
+        VideoDecoder = None
+
+    if not TORCHCODEC_AVAILABLE:
+        logger.warning("Skipping screen data export - torchcodec not available")
+        return
+        
     # Check if screen data already exists and overwrite is disabled
     screen_path = outpath / "screen"
     screen_files = ["meta.yml", "timestamps.npy"]

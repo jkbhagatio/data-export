@@ -195,7 +195,7 @@ def auto_discover_session_info(cfg: DictConfig, db_modules: Tuple) -> DictConfig
     return updated_cfg
 
 
-@hydra.main(version_base=None, config_path="../configs", config_name="unified_export")
+@hydra.main(version_base=None, config_path="../../../configs", config_name="unified_export")
 def main(cfg: DictConfig) -> None:
     """Main export function."""
     # Set up environment
@@ -298,12 +298,15 @@ def main(cfg: DictConfig) -> None:
 
     # Export screen data if requested
     if hasattr(cfg.session, "export_screen") and cfg.session.export_screen:
-        logger.info("Exporting screen data...")
-        try:
-            export_screen_data(cfg, output_dir, cfg.session.stim_path)
-            logger.info("Screen data export completed successfully.")
-        except Exception as e:
-            logger.error(f"Failed to export screen data: {e}")
+        if not TORCHCODEC_AVAILABLE:
+            logger.warning("Screen data export requested but torchcodec is not available. Skipping screen export.")
+        else:
+            logger.info("Exporting screen data...")
+            try:
+                export_screen_data(cfg, output_dir, cfg.session.stim_path)
+                logger.info("Screen data export completed successfully.")
+            except Exception as e:
+                logger.error(f"Failed to export screen data: {e}")
 
     # Verify export success
     success, missing_items = check_export_success(output_dir, cfg)
