@@ -1,0 +1,12 @@
+# @package screen
+
+frame_t_min: 0.026
+frame_t_max: 0.04
+max_delta_pauses: 0.05
+original_video_h: 1080
+new_w: 640
+new_h: 360
+frames_in_split: 50
+pre_stim_gray_s: 0.3
+post_stim_gray_s: 0.3
+gray_value: 128.0
