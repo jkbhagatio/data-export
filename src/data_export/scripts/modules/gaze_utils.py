@@ -15,7 +15,8 @@ def process_gaze_data(
     stim_path: str,
     beh_offset: float,
     beh_path: str,
-    video_downscale_factor: float,
+    original_video_h: int,
+    new_h: int,
     blink_detection: bool | None = False,
     blink_acc_threshold: float | None = 1e5,
 ) -> tuple[np.ndarray, np.ndarray]:
@@ -26,12 +27,16 @@ def process_gaze_data(
         stim_path: Path to stimulus data
         beh_offset: Behavioral offset
         beh_path: Path to behavioral data
-        video_downscale_factor: Factor to downscale video
+        original_video_h: Original video height
+        new_h: New video height
 
     Returns:
         Tuple of (eye_data, timestamps)
     """
     from gaze_analysis.gaze import get_eye_position
+
+    # Calculate video downscale factor from screen dimensions
+    video_downscale_factor = original_video_h / new_h
 
     if not blink_detection:
         out = get_eye_position(
@@ -50,6 +55,7 @@ def process_gaze_data(
             blink_detection=True,
             blink_acc_threshold=blink_acc_threshold,
         )
+    # Downscale eye position data using calculated factor
     eh = np.array(out[0]["eh_px"] / (2 * video_downscale_factor))  # 3840 => 1920 => 420
     ev = np.array(out[0]["ev_px"] / (2 * video_downscale_factor))  # 2160 => 1080 => 236
     pupil_volt = np.array(out[0]["pupil_volt"])
@@ -182,14 +188,14 @@ def export_gaze_data(
 
     # Extract gaze config parameters
     gaze_cfg = cfg.gaze
-    video_downscale_factor = gaze_cfg.video_downscale_factor
 
     # Process gaze data
     eye_data, times = process_gaze_data(
         stim_path=stim_path,
         beh_offset=behav_offset,
         beh_path=beh_path,
-        video_downscale_factor=video_downscale_factor,
+        original_video_h=cfg.screen.original_video_h,
+        new_h=cfg.screen.new_h,
         blink_detection=gaze_cfg.blink_detection,
         blink_acc_threshold=gaze_cfg.blink_acc_threshold,
     )
