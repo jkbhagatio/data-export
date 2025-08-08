@@ -1,6 +1,6 @@
 # @package gaze
 
-video_downscale_factor: 3  # 1080/360 = 3
+video_downscale_factor: 1080/236 # 1080/360 = 3
 behavior_mnt_dir: ["/mnt/scratch14/", "/mnt/scratch12/"]
 blink_detection: false
 blink_acc_threshold: 1.5e5
