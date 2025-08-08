@@ -333,7 +333,7 @@ def save_screen_data_files(outpath: Path, meta_ymls: list[dict], screen_content:
 
     # Save files
     for i, (yml, data) in tqdm(
-        enumerate(zip(meta_ymls, screen_content, strict=False)), total=len(meta_ymls)
+        enumerate(zip(meta_ymls, screen_content, strict=True)), total=len(meta_ymls)
     ):
         yml_filename = f"{subpath_meta}/{i:05d}.yml"
         data_filename = f"{subpath_data}/{i:05d}.npy"
