@@ -1,7 +1,7 @@
 [project]
-name = "data-export"
+name = "data_export"
 version = "0.1.0"
-description = "Add your description here"
+description = "Export scripts to bridge between experimental data and modelling-ready datasets"
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
@@ -24,6 +24,38 @@ dependencies = [
     "opencv-python>=4.7.0",
 ]
 
+[project.optional-dependencies]
+dev = [
+    "ruff>=0.5.0",
+    "mypy>=1.10.0",
+]
+
+[build-system]
+requires = ["setuptools>=61.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+include = ["data_export*"]
+
+[tool.setuptools.package-data]
+"*" = ["*.yaml", "*.yml", "*.tsv", "*.npy", "*.mem"]
+
 [tool.uv.sources]
 gaze-analysis = { git = "https://github.com/KonstantinWilleke/gaze-analysis.git", rev = "optional_blinks" }
 npyx = { git = "https://github.com/m-beau/NeuroPyxels.git", rev = "366d575774d37f86edf60257c8c8dfc2e2a871ed" }
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = [
+    "E",      # pycodestyle errors
+    "W",      # pycodestyle warnings
+    "F",      # pyflakes
+    "I",      # isort
+    "C",      # flake8-comprehensions
+    "B",      # flake8-bugbear
+    "UP",     # pyupgrade
+]
