@@ -172,7 +172,7 @@ def export_gaze_data(
     gaze_path = outpath / "eye_tracker"
     gaze_files = ["data.mem", "meta.yml", "meta/means.npy", "meta/stds.npy"]
 
-    if not cfg.export.get("overwrite", False):
+    if not cfg.export.overwrite:
         # Check if all required files exist
         if gaze_path.exists():
             all_files_exist = all((gaze_path / file).exists() for file in gaze_files)

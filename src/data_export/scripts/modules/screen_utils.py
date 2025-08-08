@@ -383,7 +383,7 @@ def export_screen_data(cfg: DictConfig, outpath: Path, stim_path: str) -> None:
     screen_files = ["meta.yml", "timestamps.npy"]
     screen_folders = ["meta", "data"]
 
-    if not cfg.export.get("overwrite", False):
+    if not cfg.export.overwrite:
         # Check if all required files and folders exist
         if screen_path.exists():
             all_files_exist = all((screen_path / file).exists() for file in screen_files)

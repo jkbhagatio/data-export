@@ -81,7 +81,7 @@ def auto_discover_session_info(cfg: DictConfig, db_modules: tuple) -> DictConfig
     # Get session_start_time and electrode_id from config
     session_start_time = cfg.session.session_start_time
     electrode_id = cfg.session.electrode_id
-    restrictions = cfg.session.get("database_restrictions", {})
+    restrictions = cfg.session.database_restrictions or {}
 
     logger.info(
         f"Auto-discovering session information for session_start_time: {session_start_time}, electrode_id: {electrode_id}"
@@ -172,7 +172,7 @@ def auto_discover_session_info(cfg: DictConfig, db_modules: tuple) -> DictConfig
         logger.info("No behavior offset found, using 0")
 
     # Determine animal name from subject_id
-    animal_map = cfg.session.get("subject_to_animal", {"35": "Malachi", "37": "Goliath"})
+    animal_map = cfg.session.subject_to_animal or {"35": "Malachi", "37": "Goliath"}
     animal = animal_map.get(
         str(session_info["subject_id"]), f"Subject_{session_info['subject_id']}"
     )
@@ -184,7 +184,7 @@ def auto_discover_session_info(cfg: DictConfig, db_modules: tuple) -> DictConfig
     probe = f"probe_{session['slot_id']}_{session['port_id']}"
 
     # Use fuzzy matching for spike path with configurable tolerance
-    tolerance = cfg.session.get("timestamp_tolerance_seconds", 1)
+    tolerance = cfg.session.timestamp_tolerance_seconds if hasattr(cfg.session, "timestamp_tolerance_seconds") else 1
     spike_path_template = "/mnt/stor02/enigma/pipeline_output/{animal}/FreeViewingVideoExperiment/{ephys_time}/spike_sorting/{probe}/03_sorting/sorter_output"
     base_template = spike_path_template.format(
         animal=animal, probe=probe, ephys_time="{ephys_time}"
@@ -195,8 +195,8 @@ def auto_discover_session_info(cfg: DictConfig, db_modules: tuple) -> DictConfig
     logger.info(f"Discovered spike path: {spike_path}")
 
     # Set default values for optional fields
-    session_info["train_tier"] = cfg.session.get("train_tier", None)
-    session_info["test_tier"] = cfg.session.get("test_tier", None)
+    session_info["train_tier"] = cfg.session.train_tier
+    session_info["test_tier"] = cfg.session.test_tier
 
     # Update the configuration using OmegaConf merge
     # First, create a new session config dict with discovered values
@@ -316,7 +316,7 @@ def main(cfg: DictConfig) -> None:
 
             # Apply fuzzy matching for behavior path timing discrepancies
             if beh_path:
-                tolerance = cfg.session.get("timestamp_tolerance_seconds", 1)
+                tolerance = cfg.session.timestamp_tolerance_seconds if hasattr(cfg.session, "timestamp_tolerance_seconds") else 1
                 beh_path = find_behavior_path_with_tolerance(beh_path, tolerance)
 
             export_gaze_data(

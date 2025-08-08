@@ -63,7 +63,7 @@ def check_export_success(output_dir: Path, cfg: DictConfig) -> tuple[bool, list[
 
     # Check neural data
     target_sampling_rate = cfg.export.target_sampling_rate
-    export_suffix = cfg.export.get("export_suffix", "")
+    export_suffix = cfg.export.export_suffix or ""
 
     neural_folder_name = f"responses_{target_sampling_rate}Hz"
     if export_suffix:
@@ -145,8 +145,8 @@ def is_export_already_complete(output_dir: Path, cfg: DictConfig) -> bool:
     Returns:
         True if export should be skipped, False if it should run
     """
-    # Always run if overwrite is enabled
-    if cfg.export.get("overwrite", False):
+    # Check if export already exists and is complete
+    if cfg.export.overwrite:
         logger.info("Overwrite flag is enabled - will re-run export")
         return False
 
@@ -1143,7 +1143,7 @@ def export_neural_data(
         )
 
     # Check if neural data already exists and overwrite is disabled
-    if not cfg.export.get("overwrite", False):
+    if not cfg.export.overwrite:
         neural_files = [
             "data.mem",
             "meta.yml",
@@ -1172,7 +1172,7 @@ def export_neural_data(
     # Check if current config is no_filtering (all criteria disabled)
     is_no_filtering = is_no_filtering_config(cfg)
 
-    if is_no_filtering and not need_full_computation and not cfg.export.get("overwrite", False):
+    if is_no_filtering and not need_full_computation and not cfg.export.overwrite:
         logger.info(
             "Current config is no_filtering and no_filtering export already exists - skipping duplicate export"
         )
