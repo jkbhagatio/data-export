@@ -1329,7 +1329,7 @@ def export_neural_data(
 
 
 def find_path_with_timestamp_tolerance(
-    base_template: str, ephys_time: str, tolerance_seconds: int = 1
+    base_template: str, ephys_time: str, tolerance_seconds: int = 5
 ) -> str:
     """
     Find a file/directory path with timestamp tolerance to handle timing discrepancies.

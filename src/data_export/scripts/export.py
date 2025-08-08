@@ -302,7 +302,17 @@ def main(cfg: DictConfig) -> None:
             # Adjust behavior path for mount directory
             beh_path = cfg.session.beh_path
             if hasattr(cfg.gaze, "behavior_mnt_dir") and beh_path:
-                beh_path = beh_path.replace("/raw/", cfg.gaze.behavior_mnt_dir)
+                behavior_mnt_dirs = cfg.gaze.behavior_mnt_dir
+                # If it's a string, convert to list for uniform handling
+                if isinstance(behavior_mnt_dirs, str):
+                    behavior_mnt_dirs = [behavior_mnt_dirs]
+
+                # Try each mount directory
+                original_beh_path = beh_path
+                for mnt_dir in behavior_mnt_dirs:
+                    beh_path = original_beh_path.replace("/raw/", mnt_dir)
+                    if os.path.exists(beh_path.replace("%d", "0")):
+                        break
 
             # Apply fuzzy matching for behavior path timing discrepancies
             if beh_path:

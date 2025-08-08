@@ -136,7 +136,7 @@ def process_video_frames(
 
     # Validate decoder frames
     decoder_frames = 0
-    for n, full_path in enumerate(video_paths):
+    for full_path in video_paths:
         decoder = VideoDecoder(full_path, num_ffmpeg_threads=8)
         decoder_frames += decoder.metadata.num_frames
 
@@ -152,7 +152,7 @@ def process_video_frames(
     decoder = VideoDecoder(video_paths[video_idx], num_ffmpeg_threads=8)
     pause_frame = (np.ones((new_h, new_w, 3)) * gray_value).astype(np.uint8)
 
-    for i, (timestamp, frame_duration) in enumerate(zip(flip_times, t_diff, strict=False)):
+    for frame_duration in t_diff:
         if frame_duration < frame_t_min or frame_duration > frame_t_max:
             all_frames.append(pause_frame)
             total_frames += 1
@@ -374,15 +374,8 @@ def export_screen_data(cfg: DictConfig, outpath: Path, stim_path: str) -> None:
     # Try to import VideoDecoder, but make it optional
     try:
         from torchcodec.decoders import VideoDecoder
-
-        TORCHCODEC_AVAILABLE = True
     except ImportError as e:
         logger.warning(f"torchcodec not available: {e}")
-        TORCHCODEC_AVAILABLE = False
-        VideoDecoder = None
-
-    if not TORCHCODEC_AVAILABLE:
-        logger.warning("Skipping screen data export - torchcodec not available")
         return
 
     # Check if screen data already exists and overwrite is disabled
@@ -415,7 +408,6 @@ def export_screen_data(cfg: DictConfig, outpath: Path, stim_path: str) -> None:
     frame_t_min = screen_cfg.frame_t_min
     frame_t_max = screen_cfg.frame_t_max
     max_delta_pauses = screen_cfg.max_delta_pauses
-    original_video_h = screen_cfg.original_video_h
     new_w = screen_cfg.new_w
     new_h = screen_cfg.new_h
     frames_in_split = screen_cfg.frames_in_split

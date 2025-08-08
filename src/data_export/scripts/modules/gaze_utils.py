@@ -179,6 +179,7 @@ def export_gaze_data(
                 logger.info("Incomplete gaze data found - will re-export")
     else:
         logger.info("Overwrite enabled - will re-export gaze data")
+
     # Extract gaze config parameters
     gaze_cfg = cfg.gaze
     video_downscale_factor = gaze_cfg.video_downscale_factor
@@ -204,7 +205,7 @@ def export_gaze_data(
     logger.info("Gaze data export completed successfully.")
 
 
-def find_behavior_path_with_tolerance(beh_path: str, tolerance_seconds: int = 1) -> str:
+def find_behavior_path_with_tolerance(beh_path: str, tolerance_seconds: int = 5) -> str:
     """
     Find behavior path with timestamp tolerance for both session and stim timestamps.
 

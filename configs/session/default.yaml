@@ -22,3 +22,6 @@ name: null # If not provided, auto-generated
 # Gaze and screen export options
 export_gaze: true
 export_screen: true
+
+# Timestamp tolerance for fuzzy matching (in seconds)
+timestamp_tolerance_seconds: 5
