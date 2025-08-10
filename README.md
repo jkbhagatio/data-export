@@ -2,6 +2,14 @@
 
 Export scripts to bridge between experimental data and modelling-ready datasets.
 
+## Installation
+
+To install the package in development mode:
+
+```bash
+uv pip install -e .
+```
+
 ## Schema
 
 This project now includes Pydantic models for configuration validation in the `src/data_export/schema/` directory.
@@ -53,6 +61,17 @@ uv run python src/data_export/scripts/export.py \
 
 Create your own database config in `configs/database/user_<your_username>.yaml` with your credentials.
 Alternatively, you can set `DJ_USER` and `DJ_PASS` environment variables.
+
+## Convenience Functions
+
+The package includes convenience functions for accessing neural data without running the full export pipeline.
+These functions are available in `src/data_export/convenience/neural.py` and can be imported as:
+
+```python
+from data_export.convenience.neural import discover_spike_path, get_neural_data
+```
+
+See the notebooks in `notebooks/convenience/` for examples of how to use these functions.
 
 ## Development Tools
 
