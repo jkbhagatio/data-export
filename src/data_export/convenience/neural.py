@@ -17,12 +17,13 @@ from data_export.scripts.modules.neural_utils import (
     load_spike_data,
     normalize_spike_times,
     organize_spikes_by_unit,
+    extract_probe_id,
 )
 
 logger = logging.getLogger(__name__)
 
 
-def discover_spike_path(session_start_time: int, electrode_id: int, db_modules: tuple | None = None) -> str:
+def discover_spike_path(session_start_time: int, electrode_id: int, db_modules: tuple | None = None, timestamp_tolerance_seconds: int = 5) -> str:
     """
     Auto-discover spike path using database information or fallback to default structure.
     
@@ -30,6 +31,7 @@ def discover_spike_path(session_start_time: int, electrode_id: int, db_modules: 
         session_start_time: The session start time
         electrode_id: The electrode ID (port_id)
         db_modules: Optional database modules (acq, ephys, stim)
+        timestamp_tolerance_seconds: Tolerance in seconds for timestamp matching (default: 5)
         
     Returns:
         str: Path to spike sorting data
@@ -40,21 +42,32 @@ def discover_spike_path(session_start_time: int, electrode_id: int, db_modules: 
         subject_id = 35  # Default to Malachi
         animal = "Malachi"
         
-        # Use default path structure
-        # For single electrode exports, we don't need fuzzy timestamp matching
-        spike_path = f"/mnt/stor02/enigma/pipeline_output/{animal}/FreeViewingVideoExperiment/{session_start_time}/spike_sorting/probe_1_{electrode_id}/03_sorting/sorter_output"
+        # Use default path structure with timestamp tolerance
+        spike_path_template = "/mnt/stor02/enigma/pipeline_output/{animal}/FreeViewingVideoExperiment/{ephys_time}/spike_sorting/probe_1_{electrode_id}/03_sorting/sorter_output"
+        base_template = spike_path_template.format(
+            animal=animal, electrode_id=electrode_id, ephys_time="{ephys_time}"
+        )
+        
+        # Try to find path with timestamp tolerance
+        spike_path = find_path_with_timestamp_tolerance(base_template, str(session_start_time), timestamp_tolerance_seconds)
         return spike_path
     
-    # If database is available, use the proper auto-discovery
+    # If database is available, use the proper auto-discovery (matching main export script)
     acq, ephys, stim = db_modules
     
     try:
-        # Query session information
-        session_query = acq.Sessions & {"session_start_time": session_start_time}
-        sessions = session_query.fetch(as_dict=True)
+        # Query session information (matching auto_discover_session_info in export.py)
+        base_query = (
+            acq.Sessions
+            * acq.Ephys
+            * acq.MultiNPTimeToTimestamps
+        )
+        
+        query = base_query & {"session_start_time": session_start_time, "port_id": electrode_id}
+        sessions = query.fetch(as_dict=True)
         
         if not sessions:
-            raise ValueError(f"No session found for session_start_time: {session_start_time}")
+            raise ValueError(f"No session found for session_start_time: {session_start_time} with electrode_id: {electrode_id}")
             
         session = sessions[0]
         subject_id = session["subject_id"]
@@ -64,29 +77,21 @@ def discover_spike_path(session_start_time: int, electrode_id: int, db_modules: 
         animal = animal_map.get(str(subject_id), f"Subject_{subject_id}")
         
         # Get probe information
-        probe_query = acq.MultiNPTimeToTimestamps & {
-            "session_start_time": session_start_time,
-            "port_id": electrode_id
-        }
-        probes = probe_query.fetch(as_dict=True)
+        probe = f"probe_{session['slot_id']}_{session['port_id']}"
         
-        if not probes:
-            logger.warning(f"No probe information found for session {session_start_time}, electrode {electrode_id}")
-            # Fallback to default probe ID
-            probe_id = f"probe_1_{electrode_id}"
-        else:
-            probe = probes[0]
-            probe_id = f"probe_{probe['slot_id']}_{probe['port_id']}"
-        
-        # Build spike path
+        # Build spike path with timestamp tolerance (matching main export script)
         session_path = session["session_path"]
         ephys_time = session_path.split("/")[-1]
         
         spike_path_template = "/mnt/stor02/enigma/pipeline_output/{animal}/FreeViewingVideoExperiment/{ephys_time}/spike_sorting/{probe}/03_sorting/sorter_output"
-        spike_path = spike_path_template.format(
-            animal=animal, probe=probe_id, ephys_time=ephys_time
+        base_template = spike_path_template.format(
+            animal=animal, probe=probe, ephys_time="{ephys_time}"
         )
         
+        # Use fuzzy matching for spike path with configurable tolerance
+        spike_path = find_path_with_timestamp_tolerance(base_template, ephys_time, timestamp_tolerance_seconds)
+        
+        logger.info(f"Auto-discovered spike path: {spike_path}")
         return spike_path
         
     except Exception as e:
@@ -99,6 +104,7 @@ def get_neural_data(
     electrode_id: int,
     db_modules: tuple | None = None,
     spike_path: str | None = None,
+    timestamp_tolerance_seconds: int = 5,
 ) -> pd.DataFrame:
     """
     Get neural data for a specific session and electrode.
@@ -108,6 +114,7 @@ def get_neural_data(
         electrode_id: The electrode ID (port_id)
         db_modules: Optional database modules (acq, ephys, stim)
         spike_path: Optional explicit path to spike data
+        timestamp_tolerance_seconds: Tolerance in seconds for timestamp matching (default: 5)
 
     Returns:
         DataFrame with columns:
@@ -120,7 +127,7 @@ def get_neural_data(
     try:
         # If spike_path is not provided, auto-discover it
         if spike_path is None:
-            spike_path = discover_spike_path(session_start_time, electrode_id, db_modules)
+            spike_path = discover_spike_path(session_start_time, electrode_id, db_modules, timestamp_tolerance_seconds)
             logger.info(f"Auto-discovered spike path: {spike_path}")
 
         # Load spike data
@@ -134,31 +141,31 @@ def get_neural_data(
             logger.error("3. The data is stored in a different location")
             raise FileNotFoundError(f"Could not find spike data at {spike_path}. {str(e)}")
 
-        # Create a probe_id for single electrode
-        probe_id = f"electrode_{electrode_id}"
-
-        # Get probe parameters
+        # Extract probe_id for parameter lookup
+        probe_id = extract_probe_id(spike_path)
+        
+        # Get probe parameters (matching main export script)
         probe_fs, ephys_offset, ephys_slope = get_probe_parameters(
             db_modules, session_start_time, probe_id
         )
 
-        # Normalize spike times to milliseconds
+        # Normalize spike times to milliseconds (matching main export script)
         spike_times_norm_ms, _ = normalize_spike_times(
             spike_times, probe_fs, ephys_offset, ephys_slope
         )
 
-        # Organize spikes by unit
+        # Organize spikes by unit (matching main export script)
         spike_times_by_unit_ms, _ = organize_spikes_by_unit(
             spike_times_norm_ms, spike_times_norm_ms, spike_clusters
         )
 
-        # Get experiment start and end times
+        # Get experiment start and end times (matching main export script)
         experiment_start_time = 0.0  # Start time is typically 0
         experiment_end_time = (
             float(np.ceil(spike_times_norm_ms.max())) if len(spike_times_norm_ms) > 0 else 0.0
         )
 
-        # Create dataframe
+        # Create dataframe (matching main export script)
         data = []
         for unit_id, times in spike_times_by_unit_ms.items():
             # Get unit type from cluster_labels
