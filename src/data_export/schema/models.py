@@ -4,7 +4,11 @@ from pydantic import BaseModel
 
 
 class DatabaseConfig(BaseModel):
-    """Database configuration model."""
+    """Database configuration model.
+    
+    Note: If user/password are None/empty, the system will fallback to 
+    DJ_USER and DJ_PASS environment variables.
+    """
 
     host: str
     user: str | None = None
@@ -13,7 +17,11 @@ class DatabaseConfig(BaseModel):
 
 
 class QualityThresholds(BaseModel):
-    """Quality thresholds configuration model."""
+    """Quality thresholds configuration model.
+    
+    Note: Different thresholds are used depending on which quality criteria 
+    are enabled (use_functional_criteria, use_stability_criteria).
+    """
 
     presence_ratio: float
     good_spikes_fraction: float
