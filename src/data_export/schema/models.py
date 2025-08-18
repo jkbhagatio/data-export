@@ -93,6 +93,7 @@ class SessionConfig(BaseModel):
     export_screen: bool = False
     subject_to_animal: dict[str, str] | None = None
     database_restrictions: dict[str, str | dict[str, str]] | None = None
+    timestamp_tolerance_seconds: int = 5
 
 
 class Config(BaseModel):
