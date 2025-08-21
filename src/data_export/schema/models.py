@@ -59,6 +59,13 @@ class StabilityConfig(BaseModel):
     enforce_refractory_period: bool
 
 
+class NormalizationConfig(BaseModel):
+    """Normalization configuration model."""
+    
+    means: list[float]
+    stds: list[float]
+
+
 class ScreenConfig(BaseModel):
     """Screen export configuration model."""
 
@@ -72,6 +79,7 @@ class ScreenConfig(BaseModel):
     pre_stim_gray_s: float = 0.3
     post_stim_gray_s: float = 0.3
     gray_value: float = 128.0
+    normalization: NormalizationConfig | None = None
 
 
 class GazeConfig(BaseModel):
