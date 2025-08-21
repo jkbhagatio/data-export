@@ -10,3 +10,6 @@ frames_in_split: 50
 pre_stim_gray_s: 0.3
 post_stim_gray_s: 0.3
 gray_value: 128.0
+normalization:
+  means: [101.53574522, 93.05977233, 81.9272337]
+  stds: [65.57974361, 63.30442289, 65.71941174]
