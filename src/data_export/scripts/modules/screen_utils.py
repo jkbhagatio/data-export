@@ -367,7 +367,19 @@ def save_screen_data_files(outpath: Path, meta_ymls: list[dict], screen_content:
             
             # If dtype is specified, convert the data to that dtype before saving
             if screen_cfg.dtype is not None and len(data.shape) == 4:
-                data = data.astype(screen_cfg.dtype)
+                # Convert string dtype to numpy dtype
+                if isinstance(screen_cfg.dtype, str):
+                    if screen_cfg.dtype == "uint8":
+                        numpy_dtype = np.uint8
+                    elif screen_cfg.dtype == "float16":
+                        numpy_dtype = np.float16
+                    elif screen_cfg.dtype == "float32":
+                        numpy_dtype = np.float32
+                    else:
+                        raise ValueError(f"Unsupported dtype: {screen_cfg.dtype}. Must be one of: uint8, float16, float32")
+                else:
+                    numpy_dtype = screen_cfg.dtype
+                data = data.astype(numpy_dtype)
                 
             np.save(data_filename, data)
 
