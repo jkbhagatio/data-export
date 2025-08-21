@@ -5,8 +5,8 @@ from pydantic import BaseModel
 
 class DatabaseConfig(BaseModel):
     """Database configuration model.
-    
-    Note: If user/password are None/empty, the system will fallback to 
+
+    Note: If user/password are None/empty, the system will fallback to
     DJ_USER and DJ_PASS environment variables.
     """
 
@@ -18,8 +18,8 @@ class DatabaseConfig(BaseModel):
 
 class QualityThresholds(BaseModel):
     """Quality thresholds configuration model.
-    
-    Note: Different thresholds are used depending on which quality criteria 
+
+    Note: Different thresholds are used depending on which quality criteria
     are enabled (use_functional_criteria, use_stability_criteria).
     """
 
@@ -61,7 +61,7 @@ class StabilityConfig(BaseModel):
 
 class NormalizationConfig(BaseModel):
     """Normalization configuration model."""
-    
+
     means: list[float]
     stds: list[float]
 
@@ -81,6 +81,7 @@ class ScreenConfig(BaseModel):
     gray_value: float = 128.0
     normalization: NormalizationConfig | None = None
     dtype: str | None = None
+    save_as_normalized: bool = False
 
 
 class GazeConfig(BaseModel):

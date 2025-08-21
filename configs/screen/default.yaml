@@ -14,3 +14,4 @@ normalization:
   means: [101.53574522, 93.05977233, 81.9272337]
   stds: [65.57974361, 63.30442289, 65.71941174]
 dtype: "uint8"
+save_as_normalized: false

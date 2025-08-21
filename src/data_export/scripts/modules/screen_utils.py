@@ -307,7 +307,7 @@ def save_screen_statistics(outpath: Path, screen_content: list, screen_cfg) -> N
 
     if video_content:
         video_content = np.vstack(video_content)
-        
+
         # Use configured mean/std if available, otherwise compute from data
         if screen_cfg.normalization is not None and hasattr(screen_cfg.normalization, 'means') and hasattr(screen_cfg.normalization, 'stds'):
             video_mean = np.array(screen_cfg.normalization.means)
@@ -323,7 +323,7 @@ def save_screen_statistics(outpath: Path, screen_content: list, screen_cfg) -> N
         np.save(filename, video_std)
 
 
-def save_screen_data_files(outpath: Path, meta_ymls: list[dict], screen_content: list, dtype: str | None = None) -> None:
+def save_screen_data_files(outpath: Path, meta_ymls: list[dict], screen_content: list, screen_cfg) -> None:
     """
     Save screen data files.
 
@@ -331,13 +331,17 @@ def save_screen_data_files(outpath: Path, meta_ymls: list[dict], screen_content:
         outpath: Output path
         meta_ymls: List of metadata YAML entries
         screen_content: List of screen content
-        dtype: Data type for video arrays (optional)
+        screen_cfg: Screen configuration
     """
     subpath_meta = outpath / "screen" / "meta"
     subpath_meta.mkdir(exist_ok=True, parents=True)
 
     subpath_data = outpath / "screen" / "data"
     subpath_data.mkdir(exist_ok=True, parents=True)
+
+    # Check if normalization is required but not provided
+    if screen_cfg.save_as_normalized and screen_cfg.normalization is None:
+        raise ValueError("save_as_normalized is True but normalization parameters (means/stds) are not provided in config")
 
     # Save files
     for i, (yml, data) in tqdm(
@@ -352,9 +356,19 @@ def save_screen_data_files(outpath: Path, meta_ymls: list[dict], screen_content:
 
         # Save numpy arrays
         if data is not None:
+            # Apply z-scoring if requested
+            if screen_cfg.save_as_normalized:
+                # Convert means and stds to numpy arrays
+                means = np.array(screen_cfg.normalization.means)
+                stds = np.array(screen_cfg.normalization.stds)
+                
+                # Apply z-scoring: subtract mean and divide by std
+                data = (data - means) / stds
+            
             # If dtype is specified, convert the data to that dtype before saving
-            if dtype is not None and len(data.shape) == 4:
-                data = data.astype(dtype)
+            if screen_cfg.dtype is not None and len(data.shape) == 4:
+                data = data.astype(screen_cfg.dtype)
+                
             np.save(data_filename, data)
 
 
@@ -532,6 +546,6 @@ def export_screen_data(cfg: DictConfig, outpath: Path, stim_path: str) -> None:
     save_screen_timestamps(outpath, timestamps)
 
     # Save individual data files
-    save_screen_data_files(outpath, meta_ymls, screen_content, screen_cfg.dtype)
+    save_screen_data_files(outpath, meta_ymls, screen_content, screen_cfg)
 
     logger.info(f"Screen data export completed. Processed {len(good_trials)} valid trials.")
