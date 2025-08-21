@@ -80,6 +80,7 @@ class ScreenConfig(BaseModel):
     post_stim_gray_s: float = 0.3
     gray_value: float = 128.0
     normalization: NormalizationConfig | None = None
+    dtype: str | None = None
 
 
 class GazeConfig(BaseModel):

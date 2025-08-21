@@ -288,13 +288,14 @@ def save_screen_metadata(outpath: Path) -> None:
         yaml.dump({"modality": "screen"}, outfile)
 
 
-def save_screen_statistics(outpath: Path, screen_content: list) -> None:
+def save_screen_statistics(outpath: Path, screen_content: list, screen_cfg) -> None:
     """
     Save screen statistics (means and stds).
 
     Args:
         outpath: Output path
         screen_content: List of screen content
+        screen_cfg: Screen configuration
     """
     subpath = outpath / "screen" / "meta"
     subpath.mkdir(exist_ok=True, parents=True)
@@ -306,8 +307,14 @@ def save_screen_statistics(outpath: Path, screen_content: list) -> None:
 
     if video_content:
         video_content = np.vstack(video_content)
-        video_mean = video_content[:10000].mean((0, 1, 2))  # Use first 10k frames
-        video_std = video_content[:10000].std((0, 1, 2))
+        
+        # Use configured mean/std if available, otherwise compute from data
+        if screen_cfg.normalization is not None and hasattr(screen_cfg.normalization, 'means') and hasattr(screen_cfg.normalization, 'stds'):
+            video_mean = np.array(screen_cfg.normalization.means)
+            video_std = np.array(screen_cfg.normalization.stds)
+        else:
+            video_mean = video_content[:10000].mean((0, 1, 2))  # Use first 10k frames
+            video_std = video_content[:10000].std((0, 1, 2))
 
         filename = f"{subpath}/means.npy"
         np.save(filename, video_mean)
@@ -316,7 +323,7 @@ def save_screen_statistics(outpath: Path, screen_content: list) -> None:
         np.save(filename, video_std)
 
 
-def save_screen_data_files(outpath: Path, meta_ymls: list[dict], screen_content: list) -> None:
+def save_screen_data_files(outpath: Path, meta_ymls: list[dict], screen_content: list, dtype: str | None = None) -> None:
     """
     Save screen data files.
 
@@ -324,6 +331,7 @@ def save_screen_data_files(outpath: Path, meta_ymls: list[dict], screen_content:
         outpath: Output path
         meta_ymls: List of metadata YAML entries
         screen_content: List of screen content
+        dtype: Data type for video arrays (optional)
     """
     subpath_meta = outpath / "screen" / "meta"
     subpath_meta.mkdir(exist_ok=True, parents=True)
@@ -344,6 +352,9 @@ def save_screen_data_files(outpath: Path, meta_ymls: list[dict], screen_content:
 
         # Save numpy arrays
         if data is not None:
+            # If dtype is specified, convert the data to that dtype before saving
+            if dtype is not None and len(data.shape) == 4:
+                data = data.astype(dtype)
             np.save(data_filename, data)
 
 
@@ -517,10 +528,10 @@ def export_screen_data(cfg: DictConfig, outpath: Path, stim_path: str) -> None:
 
     # Save screen data
     save_screen_metadata(outpath)
-    save_screen_statistics(outpath, screen_content)
+    save_screen_statistics(outpath, screen_content, screen_cfg)
     save_screen_timestamps(outpath, timestamps)
 
     # Save individual data files
-    save_screen_data_files(outpath, meta_ymls, screen_content)
+    save_screen_data_files(outpath, meta_ymls, screen_content, screen_cfg.dtype)
 
     logger.info(f"Screen data export completed. Processed {len(good_trials)} valid trials.")
