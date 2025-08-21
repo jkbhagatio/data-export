@@ -195,8 +195,8 @@ def auto_discover_session_info(cfg: DictConfig, db_modules: tuple) -> DictConfig
     logger.info(f"Discovered spike path: {spike_path}")
 
     # Set default values for optional fields
-    session_info["train_tier"] = cfg.session.train_tier
-    session_info["test_tier"] = cfg.session.test_tier
+    session_info["train_tier"] = getattr(cfg.session, "train_tier", None)
+    session_info["test_tier"] = getattr(cfg.session, "test_tier", None)
 
     # Update the configuration using OmegaConf merge
     # First, create a new session config dict with discovered values

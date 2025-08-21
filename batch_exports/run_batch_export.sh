@@ -72,7 +72,7 @@ for i in "${!session_start_times[@]}"; do
   # Run the export command with real-time output and capture exit code
   uv run python src/data_export/scripts/export.py \
     session.session_start_time="${session_start_times[$i]}" \
-    export.output_base_dir="/mnt/stor02/enigma/modeling_pipeline/export/goliath_malachi_v0_2_0/" \
+    export.output_base_dir="/mnt/stor02/enigma/modeling_pipeline/export/goliath_malachi_v0_3_0/" \
     screen.save_as_normalized=true \
     screen.dtype=float16 \
     session.electrode_id="${electrode_ids[$i]}" \
