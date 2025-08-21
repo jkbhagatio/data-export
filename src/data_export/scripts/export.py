@@ -340,6 +340,14 @@ def main(cfg: DictConfig) -> None:
 
     if success:
         logger.info(f"Export completed successfully. Data saved to: {output_dir}")
+        
+        # Make the exported folder accessible to all users
+        try:
+            os.chmod(output_dir, 0o777)
+            logger.info(f"Successfully set permissions to 777 for {output_dir}")
+        except Exception as e:
+            logger.warning(f"Failed to set permissions for {output_dir}: {e}")
+            
         logger.info("Summary: See log directory for detailed export information.")
         sys.exit(0)
     else:
