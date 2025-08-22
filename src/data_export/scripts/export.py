@@ -307,17 +307,23 @@ def main(cfg: DictConfig) -> None:
                 if isinstance(behavior_mnt_dirs, str):
                     behavior_mnt_dirs = [behavior_mnt_dirs]
 
-                # Try each mount directory
+                # Try each mount directory with tolerance
                 original_beh_path = beh_path
+                found = False
                 for mnt_dir in behavior_mnt_dirs:
                     beh_path = original_beh_path.replace("/raw/", mnt_dir)
-                    if os.path.exists(beh_path.replace("%d", "0")):
-                        break
-
-            # Apply fuzzy matching for behavior path timing discrepancies
-            if beh_path:
-                tolerance = cfg.session.timestamp_tolerance_seconds if hasattr(cfg.session, "timestamp_tolerance_seconds") else 1
-                beh_path = find_behavior_path_with_tolerance(beh_path, tolerance)
+                    # Apply fuzzy matching for behavior path timing discrepancies
+                    if beh_path:
+                        tolerance = cfg.session.timestamp_tolerance_seconds if hasattr(cfg.session, "timestamp_tolerance_seconds") else 1
+                        beh_path = find_behavior_path_with_tolerance(beh_path, tolerance)
+                        if os.path.exists(beh_path.replace("%d", "0")):
+                            found = True
+                            break
+                
+                # If none of the mount directories worked, try the original path with tolerance
+                if not found and original_beh_path:
+                    tolerance = cfg.session.timestamp_tolerance_seconds if hasattr(cfg.session, "timestamp_tolerance_seconds") else 1
+                    beh_path = find_behavior_path_with_tolerance(original_beh_path, tolerance)
 
             export_gaze_data(
                 cfg, output_dir, cfg.session.stim_path, beh_path, cfg.session.beh_offset
