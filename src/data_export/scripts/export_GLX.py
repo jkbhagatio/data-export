@@ -76,7 +76,8 @@ def auto_discover_session_info(cfg: DictConfig, db_modules: tuple) -> DictConfig
     query = base_query & {"session_start_time": session_start_time, "stream_type": "ap"}
 
     # electrode restriction
-    query = query & {"stream_name": f"imec{electrode_id}.ap"}
+    electrode = f"imec{electrode_id}.ap" # e.g. "imec0.ap"
+    query = query & {"stream_name": electrode}
 
     # Apply additional restrictions if provided
     for key, value in restrictions.items():
@@ -154,11 +155,11 @@ def auto_discover_session_info(cfg: DictConfig, db_modules: tuple) -> DictConfig
         str(session_info["subject_id"]), f"Subject_{session_info['subject_id']}"
     )
 
-    # Build spike path for single electrode export with fuzzy timestamp matching
-    session = sessions[0]  # We're only exporting single electrode
-    session_path = session["session_path"]
-    ephys_time = session_path.split("/")[-1]
-    probe = f"probe_{session['slot_id']}_{session['port_id']}"
+
+    session = sessions[0]
+    #TODO Session path no longer exists, use stim path to determine time
+    ephys_time = stim_path.split("/")[-1]
+    probe = f"probe_imec{electrode_id}"  # e.g. "probe_imec0.ap"
 
     # Use fuzzy matching for spike path with configurable tolerance
     tolerance = cfg.session.timestamp_tolerance_seconds if hasattr(cfg.session, "timestamp_tolerance_seconds") else 1
