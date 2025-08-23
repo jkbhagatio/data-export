@@ -211,13 +211,14 @@ def export_gaze_data(
     logger.info("Gaze data export completed successfully.")
 
 
-def find_behavior_path_with_tolerance(beh_path: str, tolerance_seconds: int = 5) -> str:
+def find_behavior_path_with_tolerance(beh_path: str, tolerance_seconds: int = 5, tolerance_minutes: int = 0) -> str:
     """
     Find behavior path with timestamp tolerance for both session and stim timestamps.
 
     Args:
         beh_path: Original behavior path with timestamps
-        tolerance_seconds: Tolerance in seconds for timestamp matching (default: 1)
+        tolerance_seconds: Tolerance in seconds for timestamp matching (default: 5)
+        tolerance_minutes: Tolerance in minutes for timestamp matching (default: 0)
 
     Returns:
         str: The first existing path found, or the original path if none found
@@ -243,50 +244,70 @@ def find_behavior_path_with_tolerance(beh_path: str, tolerance_seconds: int = 5)
     tested_variants = []
 
     # Try variants for both timestamps
-    for session_delta in range(-tolerance_seconds, tolerance_seconds + 1):
-        for stim_delta in range(-tolerance_seconds, tolerance_seconds + 1):
-            if session_delta == 0 and stim_delta == 0:  # Skip exact match (already tried)
-                continue
+    # Second tolerance range
+    sec_range = range(-tolerance_seconds, tolerance_seconds + 1)
+    # Minute tolerance range
+    min_range = range(-tolerance_minutes, tolerance_minutes + 1)
+    
+    for session_min_delta in min_range:
+        for session_sec_delta in sec_range:
+            for stim_min_delta in min_range:
+                for stim_sec_delta in sec_range:
+                    # Skip exact match (already tried)
+                    if session_min_delta == 0 and session_sec_delta == 0 and stim_min_delta == 0 and stim_sec_delta == 0:
+                        continue
 
-            # Create session time variant
-            try:
-                session_datetime_part, session_second_str = session_time.rsplit("-", 1)
-                session_sec_int = int(session_second_str) + session_delta
-                if not (0 <= session_sec_int <= 59):
-                    continue
-                session_variant = f"{session_datetime_part}-{session_sec_int:02d}"
+                    # Create session time variant
+                    try:
+                        session_datetime_part, session_minute_str, session_second_str = session_time.rsplit("-", 2)
+                        session_min_int = int(session_minute_str) + session_min_delta
+                        session_sec_int = int(session_second_str) + session_sec_delta
+                        
+                        # Valid ranges
+                        if not (0 <= session_min_int <= 59 and 0 <= session_sec_int <= 59):
+                            continue
+                            
+                        session_min_variant = f"{session_min_int:02d}"
+                        session_sec_variant = f"{session_sec_int:02d}"
+                        session_variant = f"{session_datetime_part}-{session_min_variant}-{session_sec_variant}"
 
-                # Create stim time variant
-                stim_datetime_part, stim_second_str = stim_time.rsplit("-", 1)
-                stim_sec_int = int(stim_second_str) + stim_delta
-                if not (0 <= stim_sec_int <= 59):
-                    continue
-                stim_variant = f"{stim_datetime_part}-{stim_sec_int:02d}"
+                        # Create stim time variant
+                        stim_datetime_part, stim_minute_str, stim_second_str = stim_time.rsplit("-", 2)
+                        stim_min_int = int(stim_minute_str) + stim_min_delta
+                        stim_sec_int = int(stim_second_str) + stim_sec_delta
+                        
+                        # Valid ranges
+                        if not (0 <= stim_min_int <= 59 and 0 <= stim_sec_int <= 59):
+                            continue
+                            
+                        stim_min_variant = f"{stim_min_int:02d}"
+                        stim_sec_variant = f"{stim_sec_int:02d}"
+                        stim_variant = f"{stim_datetime_part}-{stim_min_variant}-{stim_sec_variant}"
 
-                # Create variant path
-                variant_path = beh_path.replace(session_time, session_variant).replace(
-                    stim_time, stim_variant
-                )
-                variant_key = f"session:{session_variant}, stim:{stim_variant}"
-                tested_variants.append(variant_key)
+                        # Create variant path
+                        variant_path = beh_path.replace(session_time, session_variant).replace(
+                            stim_time, stim_variant
+                        )
+                        variant_key = f"session:{session_variant}, stim:{stim_variant}"
+                        tested_variants.append(variant_key)
 
-                # Check if variant exists (test with %d=0)
-                if os.path.exists(variant_path.replace("%d", "0")):
-                    logger.warning(
-                        f"Using behavior path variant with {variant_key} instead of exact session:{session_time}, stim:{stim_time}"
-                    )
-                    logger.info(f"Found alternative behavior path: {variant_path}")
-                    return variant_path
+                        # Check if variant exists (test with %d=0)
+                        if os.path.exists(variant_path.replace("%d", "0")):
+                            logger.warning(
+                                f"Using behavior path variant with {variant_key} instead of exact session:{session_time}, stim:{stim_time}"
+                            )
+                            logger.info(f"Found alternative behavior path: {variant_path}")
+                            return variant_path
 
-            except (ValueError, IndexError) as e:
-                logger.debug(
-                    f"Failed to create variant with session_delta={session_delta}, stim_delta={stim_delta}: {e}"
-                )
-                continue
+                    except (ValueError, IndexError) as e:
+                        logger.debug(
+                            f"Failed to create variant with session_min_delta={session_min_delta}, session_sec_delta={session_sec_delta}, stim_min_delta={stim_min_delta}, stim_sec_delta={stim_sec_delta}: {e}"
+                        )
+                        continue
 
     # Log all tested variants for debugging
     logger.error(
-        f"No valid behavior path found within ±{tolerance_seconds}s tolerance. Tested variants: {tested_variants[:10]}..."
+        f"No valid behavior path found within ±{tolerance_seconds}s and ±{tolerance_minutes}m tolerance. Tested variants: {tested_variants[:10]}..."
     )  # Show first 10
     logger.error(f"Returning original non-existent behavior path: {beh_path}")
     return beh_path

@@ -186,13 +186,14 @@ def auto_discover_session_info_default(cfg: DictConfig, db_modules: tuple) -> Di
     probe = f"probe_{session['slot_id']}_{session['port_id']}"
 
     # Use fuzzy matching for spike path with configurable tolerance
-    tolerance = cfg.session.timestamp_tolerance_seconds if hasattr(cfg.session, "timestamp_tolerance_seconds") else 1
+    tolerance_seconds = cfg.session.timestamp_tolerance_seconds if hasattr(cfg.session, "timestamp_tolerance_seconds") else 1
+    tolerance_minutes = cfg.session.timestamp_tolerance_minutes if hasattr(cfg.session, "timestamp_tolerance_minutes") else 0
     spike_path_template = "/mnt/stor02/enigma/pipeline_output/{animal}/FreeViewingVideoExperiment/{ephys_time}/spike_sorting/{probe}/03_sorting/sorter_output"
     base_template = spike_path_template.format(
         animal=animal, probe=probe, ephys_time="{ephys_time}"
     )
 
-    spike_path = find_path_with_timestamp_tolerance(base_template, ephys_time, tolerance, cfg.session.timestamp_tolerance_minutes)
+    spike_path = find_path_with_timestamp_tolerance(base_template, ephys_time, tolerance_seconds, tolerance_minutes)
     session_info["spike_path"] = spike_path
     logger.info(f"Discovered spike path: {spike_path}")
 
@@ -340,13 +341,14 @@ def auto_discover_session_info_GLX(cfg: DictConfig, db_modules: tuple) -> DictCo
     probe = f"probe_imec{electrode_id}"  # e.g. "probe_imec0"
 
     # Use fuzzy matching for spike path with configurable tolerance
-    tolerance = cfg.session.timestamp_tolerance_seconds if hasattr(cfg.session, "timestamp_tolerance_seconds") else 1
+    tolerance_seconds = cfg.session.timestamp_tolerance_seconds if hasattr(cfg.session, "timestamp_tolerance_seconds") else 1
+    tolerance_minutes = cfg.session.timestamp_tolerance_minutes if hasattr(cfg.session, "timestamp_tolerance_minutes") else 0
     spike_path_template = "/mnt/stor02/enigma/pipeline_output/{animal}/FreeViewingVideoExperiment/{ephys_time}/spike_sorting/{probe}/03_sorting/sorter_output"
     base_template = spike_path_template.format(
         animal=animal, probe=probe, ephys_time="{ephys_time}"
     )
 
-    spike_path = find_path_with_timestamp_tolerance(base_template, ephys_time, tolerance, cfg.session.timestamp_tolerance_minutes)
+    spike_path = find_path_with_timestamp_tolerance(base_template, ephys_time, tolerance_seconds, tolerance_minutes)
     session_info["spike_path"] = spike_path
     logger.info(f"Discovered spike path: {spike_path}")
 
@@ -489,18 +491,22 @@ def main(cfg: DictConfig) -> None:
                     beh_path = original_beh_path.replace("/raw/", mnt_dir)
                     # Apply fuzzy matching for behavior path timing discrepancies
                     if beh_path:
-                        tolerance = cfg.session.timestamp_tolerance_seconds if hasattr(cfg.session,
+                        tolerance_seconds = cfg.session.timestamp_tolerance_seconds if hasattr(cfg.session,
                                                                                        "timestamp_tolerance_seconds") else 1
-                        beh_path = find_behavior_path_with_tolerance(beh_path, tolerance)
+                        tolerance_minutes = cfg.session.timestamp_tolerance_minutes if hasattr(cfg.session,
+                                                                                       "timestamp_tolerance_minutes") else 0
+                        beh_path = find_behavior_path_with_tolerance(beh_path, tolerance_seconds, tolerance_minutes)
                         if os.path.exists(beh_path.replace("%d", "0")):
                             found = True
                             break
 
                 # If none of the mount directories worked, try the original path with tolerance
                 if not found and original_beh_path:
-                    tolerance = cfg.session.timestamp_tolerance_seconds if hasattr(cfg.session,
+                    tolerance_seconds = cfg.session.timestamp_tolerance_seconds if hasattr(cfg.session,
                                                                                    "timestamp_tolerance_seconds") else 1
-                    beh_path = find_behavior_path_with_tolerance(original_beh_path, tolerance)
+                    tolerance_minutes = cfg.session.timestamp_tolerance_minutes if hasattr(cfg.session,
+                                                                                   "timestamp_tolerance_minutes") else 0
+                    beh_path = find_behavior_path_with_tolerance(original_beh_path, tolerance_seconds, tolerance_minutes)
 
             export_gaze_data(
                 cfg, output_dir, cfg.session.stim_path, beh_path, cfg.session.beh_offset
