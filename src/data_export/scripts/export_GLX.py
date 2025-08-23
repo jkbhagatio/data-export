@@ -39,29 +39,6 @@ from data_export.scripts.modules.screen_utils import export_screen_data
 # Set up logging
 logger = logging.getLogger(__name__)
 
-
-class NumpyEncoder(json.JSONEncoder):
-    def default(self, obj):
-        if isinstance(obj, np.integer):
-            return int(obj)
-        elif isinstance(obj, np.floating):
-            return float(obj)
-        elif isinstance(obj, np.ndarray):
-            return obj.tolist()
-        elif isinstance(obj, tuple) and any(
-            isinstance(x, np.integer) or isinstance(x, np.floating) for x in obj
-        ):
-            return tuple(
-                int(x)
-                if isinstance(x, np.integer)
-                else float(x)
-                if isinstance(x, np.floating)
-                else x
-                for x in obj
-            )
-        return super().default(obj)
-
-
 def auto_discover_session_info(cfg: DictConfig, db_modules: tuple) -> DictConfig:
     """
     Auto-discover session information from database using session_start_time and electrode_id.
