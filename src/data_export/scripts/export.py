@@ -49,7 +49,7 @@ class NumpyEncoder(json.JSONEncoder):
         elif isinstance(obj, np.ndarray):
             return obj.tolist()
         elif isinstance(obj, tuple) and any(
-            isinstance(x, np.integer) or isinstance(x, np.floating) for x in obj
+                isinstance(x, np.integer) or isinstance(x, np.floating) for x in obj
         ):
             return tuple(
                 int(x)
@@ -89,11 +89,11 @@ def auto_discover_session_info_default(cfg: DictConfig, db_modules: tuple) -> Di
     )
 
     base_query = (
-        acq.Sessions
-        * acq.Ephys
-        * acq.MultiNPTimeToTimestamps
-        * acq.Stimulation
-        * acq.BehaviorTraces
+            acq.Sessions
+            * acq.Ephys
+            * acq.MultiNPTimeToTimestamps
+            * acq.Stimulation
+            * acq.BehaviorTraces
     )
 
     # Apply session_start_time restriction
@@ -165,7 +165,7 @@ def auto_discover_session_info_default(cfg: DictConfig, db_modules: tuple) -> Di
     # Calculate behavior offset
     if sessions[0].get("beh_start_time") and sessions[0].get("session_start_time"):
         session_info["beh_offset"] = (
-            sessions[0]["beh_start_time"] - sessions[0]["session_start_time"]
+                sessions[0]["beh_start_time"] - sessions[0]["session_start_time"]
         )
         logger.info(f"Calculated behavior offset: {session_info['beh_offset']}")
     else:
@@ -242,11 +242,11 @@ def auto_discover_session_info_GLX(cfg: DictConfig, db_modules: tuple) -> DictCo
     )
 
     base_query = (
-        acq.EphysSpikeGLXSessions
-        * acq.EphysSpikeGLXStream
-        * acq.EphysSpikeGLX
-        * acq.Stimulation
-        * acq.BehaviorTraces
+            acq.EphysSpikeGLXSessions
+            * acq.EphysSpikeGLXStream
+            * acq.EphysSpikeGLX
+            * acq.Stimulation
+            * acq.BehaviorTraces
     )
 
     # Apply session_start_time restriction
@@ -319,7 +319,7 @@ def auto_discover_session_info_GLX(cfg: DictConfig, db_modules: tuple) -> DictCo
     # Calculate behavior offset
     if sessions[0].get("beh_start_time") and sessions[0].get("session_start_time"):
         session_info["beh_offset"] = (
-            sessions[0]["beh_start_time"] - sessions[0]["session_start_time"]
+                sessions[0]["beh_start_time"] - sessions[0]["session_start_time"]
         )
         logger.info(f"Calculated behavior offset: {session_info['beh_offset']}")
     else:
@@ -488,15 +488,17 @@ def main(cfg: DictConfig) -> None:
                     beh_path = original_beh_path.replace("/raw/", mnt_dir)
                     # Apply fuzzy matching for behavior path timing discrepancies
                     if beh_path:
-                        tolerance = cfg.session.timestamp_tolerance_seconds if hasattr(cfg.session, "timestamp_tolerance_seconds") else 1
+                        tolerance = cfg.session.timestamp_tolerance_seconds if hasattr(cfg.session,
+                                                                                       "timestamp_tolerance_seconds") else 1
                         beh_path = find_behavior_path_with_tolerance(beh_path, tolerance)
                         if os.path.exists(beh_path.replace("%d", "0")):
                             found = True
                             break
-                
+
                 # If none of the mount directories worked, try the original path with tolerance
                 if not found and original_beh_path:
-                    tolerance = cfg.session.timestamp_tolerance_seconds if hasattr(cfg.session, "timestamp_tolerance_seconds") else 1
+                    tolerance = cfg.session.timestamp_tolerance_seconds if hasattr(cfg.session,
+                                                                                   "timestamp_tolerance_seconds") else 1
                     beh_path = find_behavior_path_with_tolerance(original_beh_path, tolerance)
 
             export_gaze_data(
@@ -520,14 +522,14 @@ def main(cfg: DictConfig) -> None:
 
     if success:
         logger.info(f"Export completed successfully. Data saved to: {output_dir}")
-        
+
         # Make the exported folder accessible to all users
         try:
             os.chmod(output_dir, 0o777)
             logger.info(f"Successfully set permissions to 777 for {output_dir}")
         except Exception as e:
             logger.warning(f"Failed to set permissions for {output_dir}: {e}")
-            
+
         logger.info("Summary: See log directory for detailed export information.")
         sys.exit(0)
     else:
