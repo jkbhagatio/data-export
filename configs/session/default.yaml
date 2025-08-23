@@ -5,6 +5,8 @@ session_start_time: 3833122526598
 electrode_id: 1 # Port ID for the session, used for data retrieval (single electrode export)
 brain_area: "V2"
 
+spikeGLX: true # Use SpikeGLX format for raw data
+
 # Optional: Additional database restrictions for filtering
 database_restrictions:
   correct_trials: ">0" # Example: only sessions with correct trials
