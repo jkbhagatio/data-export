@@ -62,9 +62,10 @@ class NumpyEncoder(json.JSONEncoder):
         return super().default(obj)
 
 
-def auto_discover_session_info(cfg: DictConfig, db_modules: tuple) -> DictConfig:
+def auto_discover_session_info_default(cfg: DictConfig, db_modules: tuple) -> DictConfig:
     """
     Auto-discover session information from database using session_start_time and electrode_id.
+    This is the default discovery method for standard sessions.
 
     Args:
         cfg: Configuration with session_start_time and electrode_id
@@ -173,8 +174,9 @@ def auto_discover_session_info(cfg: DictConfig, db_modules: tuple) -> DictConfig
 
     # Determine animal name from subject_id
     animal_map = cfg.session.subject_to_animal or {"35": "Malachi", "37": "Goliath"}
+    subject_id = session_info["subject_id"]
     animal = animal_map.get(
-        str(session_info["subject_id"]), f"Subject_{session_info['subject_id']}"
+        str(subject_id), f"Subject_{subject_id}"
     )
 
     # Build spike path for single electrode export with fuzzy timestamp matching
@@ -211,6 +213,178 @@ def auto_discover_session_info(cfg: DictConfig, db_modules: tuple) -> DictConfig
 
     logger.info(f"Auto-discovery completed for {animal} session with electrode ID {electrode_id}")
     return updated_cfg
+
+
+def auto_discover_session_info_GLX(cfg: DictConfig, db_modules: tuple) -> DictConfig:
+    """
+    Auto-discover session information from database using session_start_time and electrode_id.
+    This is the discovery method for SpikeGLX sessions.
+
+    Args:
+        cfg: Configuration with session_start_time and electrode_id
+        db_modules: Database modules (acq, ephys, stim)
+
+    Returns:
+        Updated configuration with discovered session information
+    """
+    if db_modules is None:
+        raise ValueError("Database connection required for auto-discovery mode")
+
+    acq, ephys, stim = db_modules
+
+    # Get session_start_time and electrode_id from config
+    session_start_time = cfg.session.session_start_time
+    electrode_id = cfg.session.electrode_id
+    restrictions = cfg.session.database_restrictions or {}
+
+    logger.info(
+        f"Auto-discovering GLX session information for session_start_time: {session_start_time}, electrode_id: {electrode_id}"
+    )
+
+    base_query = (
+        acq.EphysSpikeGLXSessions
+        * acq.EphysSpikeGLXStream
+        * acq.EphysSpikeGLX
+        * acq.Stimulation
+        * acq.BehaviorTraces
+    )
+
+    # Apply session_start_time restriction
+    query = base_query & {"session_start_time": session_start_time, "stream_type": "ap"}
+
+    # electrode restriction
+    electrode = f"imec{electrode_id}.ap"  # e.g. "imec0.ap"
+    query = query & {"stream_name": electrode}
+
+    # Apply additional restrictions if provided
+    for key, value in restrictions.items():
+        try:
+            if isinstance(value, dict):
+                # Handle range restrictions like date_min/date_max
+                for op, val in value.items():
+                    if op == "min":
+                        query = query & f'{key}>="{val}"'
+                    elif op == "max":
+                        query = query & f'{key}<="{val}"'
+                    else:
+                        query = query & {f"{key}__{op}": val}
+            else:
+                # Handle direct restrictions (including comparison operators)
+                if isinstance(value, str) and any(op in value for op in [">", "<", "=", "!="]):
+                    query = query & f"{key}{value}"
+                else:
+                    query = query & {key: value}
+        except Exception as e:
+            logger.warning(f"Failed to apply database restriction {key}={value}: {e}")
+            continue
+
+    # Fetch session data
+    sessions = query.fetch(as_dict=True)
+
+    if not sessions:
+        raise ValueError(
+            f"No sessions found for session_start_time {session_start_time} with electrode_id {electrode_id} and given restrictions"
+        )
+
+    logger.info(f"Found {len(sessions)} session record(s)")
+
+    # Process session information
+    session_info = {
+        "session_start_time": session_start_time,
+        "electrode_id": electrode_id,
+        "name": f"Auto-discovered session {session_start_time}",
+        "subject_id": sessions[0]["subject_id"],  # Should be consistent across probes
+    }
+
+    # Extract stimulus path (should be the same across all sessions/probes)
+    stim_paths = [s.get("stim_path") for s in sessions if s.get("stim_path")]
+    if stim_paths:
+        stim_path = stim_paths[0]
+        stim_path = f"/mnt/stor01{stim_path}/FreeViewingVideoExperimentSynched.mat"
+        session_info["stim_path"] = stim_path  # Use first non-null stim_path
+        logger.info(f"Found stimulus path: {session_info['stim_path']}")
+    else:
+        session_info["stim_path"] = None
+        logger.info("No stimulus path found")
+
+    # Extract behavior path and offset
+    beh_paths = [s.get("beh_path") for s in sessions if s.get("beh_path")]
+    if beh_paths:
+        session_info["beh_path"] = beh_paths[0]  # Use first non-null beh_path
+        logger.info(f"Found behavior path: {session_info['beh_path']}")
+    else:
+        session_info["beh_path"] = None
+        logger.info("No behavior path found")
+
+    # Calculate behavior offset
+    if sessions[0].get("beh_start_time") and sessions[0].get("session_start_time"):
+        session_info["beh_offset"] = (
+            sessions[0]["beh_start_time"] - sessions[0]["session_start_time"]
+        )
+        logger.info(f"Calculated behavior offset: {session_info['beh_offset']}")
+    else:
+        session_info["beh_offset"] = 0
+        logger.info("No behavior offset found, using 0")
+
+    # Determine animal name from subject_id
+    animal_map = cfg.session.subject_to_animal or {"35": "Malachi", "37": "Goliath"}
+    subject_id = session_info["subject_id"]
+    animal = animal_map.get(
+        str(subject_id), f"Subject_{subject_id}"
+    )
+
+    session = sessions[0]
+    # Use stim path to determine time (since session_path no longer exists)
+    ephys_time = stim_path.split("/")[-1] if stim_path else ""
+    probe = f"probe_imec{electrode_id}"  # e.g. "probe_imec0"
+
+    # Use fuzzy matching for spike path with configurable tolerance
+    tolerance = cfg.session.timestamp_tolerance_seconds if hasattr(cfg.session, "timestamp_tolerance_seconds") else 1
+    spike_path_template = "/mnt/stor02/enigma/pipeline_output/{animal}/FreeViewingVideoExperiment/{ephys_time}/spike_sorting/{probe}/03_sorting/sorter_output"
+    base_template = spike_path_template.format(
+        animal=animal, probe=probe, ephys_time="{ephys_time}"
+    )
+
+    spike_path = find_path_with_timestamp_tolerance(base_template, ephys_time, tolerance)
+    session_info["spike_path"] = spike_path
+    logger.info(f"Discovered spike path: {spike_path}")
+
+    # Set default values for optional fields
+    session_info["train_tier"] = getattr(cfg.session, "train_tier", None)
+    session_info["test_tier"] = getattr(cfg.session, "test_tier", None)
+
+    # Update the configuration using OmegaConf merge
+    # First, create a new session config dict with discovered values
+    discovered_session = OmegaConf.create({"session": session_info})
+
+    # Create a copy of the original config and merge the discovered session info
+    updated_cfg = cfg.copy()
+
+    # Temporarily disable struct mode to allow new keys
+    with open_dict(updated_cfg):
+        updated_cfg = OmegaConf.merge(updated_cfg, discovered_session)
+
+    logger.info(f"Auto-discovery completed for {animal} session with electrode ID {electrode_id}")
+    return updated_cfg
+
+
+def auto_discover_session_info(cfg: DictConfig, db_modules: tuple) -> DictConfig:
+    """
+    Auto-discover session information from database using session_start_time and electrode_id.
+    Uses either the default discovery method or the SpikeGLX discovery method based on config.
+
+    Args:
+        cfg: Configuration with session_start_time and electrode_id
+        db_modules: Database modules (acq, ephys, stim)
+
+    Returns:
+        Updated configuration with discovered session information
+    """
+    # Check if spikeGLX is specified in the config
+    if hasattr(cfg.session, "spikeGLX") and cfg.session.spikeGLX:
+        return auto_discover_session_info_GLX(cfg, db_modules)
+    else:
+        return auto_discover_session_info_default(cfg, db_modules)
 
 
 @hydra.main(version_base=None, config_path="../../../configs", config_name="unified_export")
