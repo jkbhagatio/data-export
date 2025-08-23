@@ -27,3 +27,5 @@ export_screen: true
 
 # Timestamp tolerance for fuzzy matching (in seconds)
 timestamp_tolerance_seconds: 5
+# Timestamp tolerance for fuzzy matching (in minutes)
+timestamp_tolerance_minutes: 0

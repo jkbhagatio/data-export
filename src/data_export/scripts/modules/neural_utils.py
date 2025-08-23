@@ -1329,7 +1329,7 @@ def export_neural_data(
 
 
 def find_path_with_timestamp_tolerance(
-    base_template: str, ephys_time: str, tolerance_seconds: int = 5
+    base_template: str, ephys_time: str, tolerance_seconds: int = 5, tolerance_minutes: int = 0
 ) -> str:
     """
     Find a file/directory path with timestamp tolerance to handle timing discrepancies.
@@ -1337,7 +1337,8 @@ def find_path_with_timestamp_tolerance(
     Args:
         base_template: Path template with {ephys_time} placeholder
         ephys_time: Target timestamp string (e.g., "2025-06-11_14-51-55")
-        tolerance_seconds: Tolerance in seconds for timestamp matching (default: 1)
+        tolerance_seconds: Tolerance in seconds for timestamp matching (default: 5)
+        tolerance_minutes: Tolerance in minutes for timestamp matching (default: 0)
 
     Returns:
         str: The first existing path found, or the original path if none found
@@ -1351,35 +1352,48 @@ def find_path_with_timestamp_tolerance(
 
     logger.warning(f"Exact timestamp path not found: {exact_path}")
 
-    # Parse the timestamp and create ±tolerance_seconds variants
+    # Parse the timestamp and create variants within tolerance ranges
     try:
-        # Split timestamp: "2025-06-11_14-51-55" -> "2025-06-11_14-51", "55"
-        datetime_part, second_str = ephys_time.rsplit("-", 1)
+        # Split timestamp: "2025-06-11_14-51-55" -> "2025-06-11_14", "51", "55"
+        datetime_part, minute_str, second_str = ephys_time.rsplit("-", 2)
+        min_int = int(minute_str)
         sec_int = int(second_str)
 
-        # Try variants within tolerance range
+        # Try variants within tolerance ranges
         tested_variants = []
-        for delta in range(-tolerance_seconds, tolerance_seconds + 1):
-            if delta == 0:  # Skip exact match (already tried)
-                continue
+        
+        # Second tolerance range
+        sec_range = range(-tolerance_seconds, tolerance_seconds + 1)
+        # Minute tolerance range
+        min_range = range(-tolerance_minutes, tolerance_minutes + 1)
+        
+        for min_delta in min_range:
+            for sec_delta in sec_range:
+                # Skip exact match (already tried)
+                if min_delta == 0 and sec_delta == 0:
+                    continue
 
-            new_sec = sec_int + delta
-            if 0 <= new_sec <= 59:  # Valid second range
-                new_sec_str = f"{new_sec:02d}"
-                variant_time = f"{datetime_part}-{new_sec_str}"
-                variant_path = base_template.format(ephys_time=variant_time)
-                tested_variants.append(variant_time)
+                new_min = min_int + min_delta
+                new_sec = sec_int + sec_delta
+                
+                # Valid ranges
+                if 0 <= new_min <= 59 and 0 <= new_sec <= 59:
+                    new_min_str = f"{new_min:02d}"
+                    new_sec_str = f"{new_sec:02d}"
+                    variant_time = f"{datetime_part}-{new_min_str}-{new_sec_str}"
+                    variant_path = base_template.format(ephys_time=variant_time)
+                    tested_variants.append(variant_time)
 
-                if os.path.exists(variant_path):
-                    logger.warning(
-                        f"Using timestamp variant {variant_time} instead of exact {ephys_time}"
-                    )
-                    logger.info(f"Found alternative path: {variant_path}")
-                    return variant_path
+                    if os.path.exists(variant_path):
+                        logger.warning(
+                            f"Using timestamp variant {variant_time} instead of exact {ephys_time}"
+                        )
+                        logger.info(f"Found alternative path: {variant_path}")
+                        return variant_path
 
         # Log all tested variants for debugging
         logger.error(
-            f"No valid path found within ±{tolerance_seconds}s tolerance. Tested variants: {tested_variants}"
+            f"No valid path found within ±{tolerance_seconds}s and ±{tolerance_minutes}m tolerance. Tested variants: {tested_variants}"
         )
 
     except (ValueError, IndexError) as e:

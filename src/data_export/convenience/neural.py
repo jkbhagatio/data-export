@@ -23,7 +23,7 @@ from data_export.scripts.modules.neural_utils import (
 logger = logging.getLogger(__name__)
 
 
-def discover_spike_path(session_start_time: int, electrode_id: int, db_modules: tuple | None = None, timestamp_tolerance_seconds: int = 5) -> str:
+def discover_spike_path(session_start_time: int, electrode_id: int, db_modules: tuple | None = None, timestamp_tolerance_seconds: int = 5, timestamp_tolerance_minutes: int = 0) -> str:
     """
     Auto-discover spike path using database information or fallback to default structure.
     
@@ -32,6 +32,7 @@ def discover_spike_path(session_start_time: int, electrode_id: int, db_modules: 
         electrode_id: The electrode ID (port_id)
         db_modules: Optional database modules (acq, ephys, stim)
         timestamp_tolerance_seconds: Tolerance in seconds for timestamp matching (default: 5)
+        timestamp_tolerance_minutes: Tolerance in minutes for timestamp matching (default: 0)
         
     Returns:
         str: Path to spike sorting data
@@ -49,7 +50,7 @@ def discover_spike_path(session_start_time: int, electrode_id: int, db_modules: 
         )
         
         # Try to find path with timestamp tolerance
-        spike_path = find_path_with_timestamp_tolerance(base_template, str(session_start_time), timestamp_tolerance_seconds)
+        spike_path = find_path_with_timestamp_tolerance(base_template, str(session_start_time), timestamp_tolerance_seconds, timestamp_tolerance_minutes)
         return spike_path
     
     # If database is available, use the proper auto-discovery (matching main export script)
@@ -89,7 +90,7 @@ def discover_spike_path(session_start_time: int, electrode_id: int, db_modules: 
         )
         
         # Use fuzzy matching for spike path with configurable tolerance
-        spike_path = find_path_with_timestamp_tolerance(base_template, ephys_time, timestamp_tolerance_seconds)
+        spike_path = find_path_with_timestamp_tolerance(base_template, ephys_time, timestamp_tolerance_seconds, timestamp_tolerance_minutes)
         
         logger.info(f"Auto-discovered spike path: {spike_path}")
         return spike_path
@@ -115,6 +116,7 @@ def get_neural_data(
         db_modules: Optional database modules (acq, ephys, stim)
         spike_path: Optional explicit path to spike data
         timestamp_tolerance_seconds: Tolerance in seconds for timestamp matching (default: 5)
+        timestamp_tolerance_minutes: Tolerance in minutes for timestamp matching (default: 0)
 
     Returns:
         DataFrame with columns:
@@ -127,7 +129,7 @@ def get_neural_data(
     try:
         # If spike_path is not provided, auto-discover it
         if spike_path is None:
-            spike_path = discover_spike_path(session_start_time, electrode_id, db_modules, timestamp_tolerance_seconds)
+            spike_path = discover_spike_path(session_start_time, electrode_id, db_modules, timestamp_tolerance_seconds, timestamp_tolerance_minutes)
             logger.info(f"Auto-discovered spike path: {spike_path}")
 
         # Load spike data

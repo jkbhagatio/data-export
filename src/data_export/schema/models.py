@@ -112,6 +112,8 @@ class SessionConfig(BaseModel):
     subject_to_animal: dict[str, str] | None = None
     database_restrictions: dict[str, str | dict[str, str]] | None = None
     timestamp_tolerance_seconds: int = 5
+    timestamp_tolerance_minutes: int = 0
+    spikeGLX: bool = False
 
 
 class Config(BaseModel):

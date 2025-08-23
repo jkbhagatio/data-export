@@ -192,7 +192,7 @@ def auto_discover_session_info_default(cfg: DictConfig, db_modules: tuple) -> Di
         animal=animal, probe=probe, ephys_time="{ephys_time}"
     )
 
-    spike_path = find_path_with_timestamp_tolerance(base_template, ephys_time, tolerance)
+    spike_path = find_path_with_timestamp_tolerance(base_template, ephys_time, tolerance, cfg.session.timestamp_tolerance_minutes)
     session_info["spike_path"] = spike_path
     logger.info(f"Discovered spike path: {spike_path}")
 
@@ -335,7 +335,8 @@ def auto_discover_session_info_GLX(cfg: DictConfig, db_modules: tuple) -> DictCo
 
     session = sessions[0]
     # Use stim path to determine time (since session_path no longer exists)
-    ephys_time = stim_path.split("/")[-1] if stim_path else ""
+    ephys_time = stim_paths[0].split("/")[-1]
+    print(ephys_time)
     probe = f"probe_imec{electrode_id}"  # e.g. "probe_imec0"
 
     # Use fuzzy matching for spike path with configurable tolerance
@@ -345,7 +346,7 @@ def auto_discover_session_info_GLX(cfg: DictConfig, db_modules: tuple) -> DictCo
         animal=animal, probe=probe, ephys_time="{ephys_time}"
     )
 
-    spike_path = find_path_with_timestamp_tolerance(base_template, ephys_time, tolerance)
+    spike_path = find_path_with_timestamp_tolerance(base_template, ephys_time, tolerance, cfg.session.timestamp_tolerance_minutes)
     session_info["spike_path"] = spike_path
     logger.info(f"Discovered spike path: {spike_path}")
 
