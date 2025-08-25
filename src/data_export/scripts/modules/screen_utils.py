@@ -137,7 +137,9 @@ def process_video_frames(
     # Validate decoder frames
     decoder_frames = 0
     for full_path in video_paths:
-        decoder = VideoDecoder(full_path, num_ffmpeg_threads=8)
+        # SpikeGLX stim file has a local path, need to replace with network path
+        video_path = full_path.replace("/home/atlab/", "/mnt/enigma-videos/")
+        decoder = VideoDecoder(video_path, num_ffmpeg_threads=8)
         decoder_frames += decoder.metadata.num_frames
 
     assert decoder_frames == n_frames, "Decoder Frame Mismatch. ...Aborting..."
@@ -149,7 +151,8 @@ def process_video_frames(
     total_frames = 0
     video_frame = 0
     video_idx = 0
-    decoder = VideoDecoder(video_paths[video_idx], num_ffmpeg_threads=8)
+    video_path = video_paths[video_idx].replace("/home/atlab/", "/mnt/enigma-videos/")
+    decoder = VideoDecoder(video_path, num_ffmpeg_threads=8)
     pause_frame = (np.ones((new_h, new_w, 3)) * gray_value).astype(np.uint8)
 
     for frame_duration in t_diff:
@@ -175,7 +178,8 @@ def process_video_frames(
         if video_frame == frames_per_video[video_idx] and video_idx + 1 < len(video_paths):
             video_frame = 0
             video_idx += 1
-            decoder = VideoDecoder(video_paths[video_idx], num_ffmpeg_threads=8)
+            video_path = video_paths[video_idx].replace("/home/atlab/", "/mnt/enigma-videos/")
+            decoder = VideoDecoder(video_path, num_ffmpeg_threads=8)
 
     all_frames = np.stack(all_frames)
     assert len(flip_times) == all_frames.shape[0] == total_frames, "bad video lengths"
