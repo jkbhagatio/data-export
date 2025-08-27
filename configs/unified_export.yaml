@@ -16,7 +16,7 @@ database:
 export:
   target_sampling_rate: 30
   export_suffix: "permissive_stability_criteria"
-  output_base_dir: "/mnt/stor02/enigma/modeling_pipeline/export/goliath_malachi_v0_1_0/"
+  output_base_dir: "/mnt/stor02/enigma/modeling_pipeline/export/goliath_malachi_v0_3_0/"
 
   # Quality filtering options
   use_functional_criteria: false

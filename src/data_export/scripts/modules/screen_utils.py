@@ -2,13 +2,11 @@
 
 import logging
 from pathlib import Path
-from typing import List, Optional, Tuple
 
 import cv2
 import numpy as np
 import yaml
 from omegaconf import DictConfig
-from torchcodec.decoders import VideoDecoder
 from tqdm import tqdm
 
 logger = logging.getLogger(__name__)
@@ -16,7 +14,7 @@ logger = logging.getLogger(__name__)
 
 def validate_trial_data(
     sr, active_trial: int, frame_t_min: float, frame_t_max: float, max_delta_pauses: float
-) -> Optional[int]:
+) -> int | None:
     """
     Validate trial data and return trial index if valid, None otherwise.
 
@@ -36,7 +34,9 @@ def validate_trial_data(
         return None
 
     n_frames = np.sum(r["cond"]["frame_num"])
-    trial_timestamps = sr.get_events(trial=active_trial, events=["showSubStimulus", "pauseStim", "resumeStim"])
+    trial_timestamps = sr.get_events(
+        trial=active_trial, events=["showSubStimulus", "pauseStim", "resumeStim"]
+    )
     col2 = np.array([row[1] for row in trial_timestamps])
     n_frame_events = (col2 == "showSubStimulus").sum()
 
@@ -77,8 +77,12 @@ def validate_trial_data(
         n_pause = len(pause_dur_events)
         if n_swap_pauses == n_pause:
             inds = np.where((t_diff < frame_t_min) + (t_diff > frame_t_max))[0]
-            pause_timestamps_from_swaps = swapTimes[inds + 1] / 1000  # to bring the times into seconds
-            delta_between_pauses = np.array([np.abs((pause_timestamps - i)).min() for i in pause_timestamps_from_swaps])
+            pause_timestamps_from_swaps = (
+                swapTimes[inds + 1] / 1000
+            )  # to bring the times into seconds
+            delta_between_pauses = np.array(
+                [np.abs(pause_timestamps - i).min() for i in pause_timestamps_from_swaps]
+            )
             if not np.any(delta_between_pauses > max_delta_pauses):
                 return active_trial
 
@@ -87,15 +91,15 @@ def validate_trial_data(
 
 def process_video_frames(
     trial,
-    video_paths: List[str],
-    frames_per_video: List[int],
+    video_paths: list[str],
+    frames_per_video: list[int],
     swapTimes: np.ndarray,
     frame_t_min: float,
     frame_t_max: float,
     new_w: int,
     new_h: int,
     gray_value: float,
-) -> Tuple[np.ndarray, np.ndarray, int]:
+) -> tuple[np.ndarray, np.ndarray, int]:
     """
     Process video frames for a trial.
 
@@ -113,15 +117,29 @@ def process_video_frames(
     Returns:
         Tuple of (processed_frames, flip_times, total_frames)
     """
+    # Try to import VideoDecoder, but make it optional
+    try:
+        from torchcodec.decoders import VideoDecoder
+
+        TORCHCODEC_AVAILABLE = True
+    except ImportError as e:
+        logger.warning(f"torchcodec not available: {e}")
+        TORCHCODEC_AVAILABLE = False
+        VideoDecoder = None
+
+    if not TORCHCODEC_AVAILABLE:
+        logger.warning("Skipping video frame processing - torchcodec not available")
+        return np.array([]), np.array([]), 0
+
     all_frames = []
     n_frames = np.sum(frames_per_video)
 
     # Validate decoder frames
     decoder_frames = 0
-    for n, full_path in enumerate(video_paths):
-        start_frame = trial["cond"]["start_frame"][n]
-        end_frame = trial["cond"]["end_frame"][n]
-        decoder = VideoDecoder(full_path, num_ffmpeg_threads=8)
+    for full_path in video_paths:
+        # SpikeGLX stim file has a local path, need to replace with network path
+        video_path = full_path.replace("/home/atlab/", "/mnt/enigma-videos/")
+        decoder = VideoDecoder(video_path, num_ffmpeg_threads=8)
         decoder_frames += decoder.metadata.num_frames
 
     assert decoder_frames == n_frames, "Decoder Frame Mismatch. ...Aborting..."
@@ -133,10 +151,11 @@ def process_video_frames(
     total_frames = 0
     video_frame = 0
     video_idx = 0
-    decoder = VideoDecoder(video_paths[video_idx], num_ffmpeg_threads=8)
+    video_path = video_paths[video_idx].replace("/home/atlab/", "/mnt/enigma-videos/")
+    decoder = VideoDecoder(video_path, num_ffmpeg_threads=8)
     pause_frame = (np.ones((new_h, new_w, 3)) * gray_value).astype(np.uint8)
 
-    for i, (timestamp, frame_duration) in enumerate(zip(flip_times, t_diff)):
+    for frame_duration in t_diff:
         if frame_duration < frame_t_min or frame_duration > frame_t_max:
             all_frames.append(pause_frame)
             total_frames += 1
@@ -145,7 +164,9 @@ def process_video_frames(
 
             # cv2 expects HWC, so we permute and transpose after to CWH out
             resized_frame = cv2.resize(
-                src=frame.permute(1, 2, 0).numpy(), dsize=(new_w, new_h), interpolation=cv2.INTER_AREA
+                src=frame.permute(1, 2, 0).numpy(),
+                dsize=(new_w, new_h),
+                interpolation=cv2.INTER_AREA,
             )
 
             all_frames.append(resized_frame)
@@ -157,7 +178,8 @@ def process_video_frames(
         if video_frame == frames_per_video[video_idx] and video_idx + 1 < len(video_paths):
             video_frame = 0
             video_idx += 1
-            decoder = VideoDecoder(video_paths[video_idx], num_ffmpeg_threads=8)
+            video_path = video_paths[video_idx].replace("/home/atlab/", "/mnt/enigma-videos/")
+            decoder = VideoDecoder(video_path, num_ffmpeg_threads=8)
 
     all_frames = np.stack(all_frames)
     assert len(flip_times) == all_frames.shape[0] == total_frames, "bad video lengths"
@@ -168,13 +190,13 @@ def process_video_frames(
 def add_blank_frame(
     timestamp: float,
     ts_index: int,
-    meta_ymls: List[dict],
-    screen_content: List,
+    meta_ymls: list[dict],
+    screen_content: list,
     gray_value: float,
     new_h: int,
     new_w: int,
     valid: bool = True,
-) -> Tuple[int, List[dict], List]:
+) -> tuple[int, list[dict], list]:
     """
     Add a blank frame to the screen content.
 
@@ -213,10 +235,10 @@ def add_video_frames(
     tier: str,
     movie_id: str,
     trial_idx: int,
-    meta_ymls: List[dict],
-    screen_content: List,
+    meta_ymls: list[dict],
+    screen_content: list,
     valid_trial: bool = True,
-) -> Tuple[int, List[dict], List]:
+) -> tuple[int, list[dict], list]:
     """
     Add video frames to the screen content.
 
@@ -270,13 +292,14 @@ def save_screen_metadata(outpath: Path) -> None:
         yaml.dump({"modality": "screen"}, outfile)
 
 
-def save_screen_statistics(outpath: Path, screen_content: List) -> None:
+def save_screen_statistics(outpath: Path, screen_content: list, screen_cfg) -> None:
     """
     Save screen statistics (means and stds).
 
     Args:
         outpath: Output path
         screen_content: List of screen content
+        screen_cfg: Screen configuration
     """
     subpath = outpath / "screen" / "meta"
     subpath.mkdir(exist_ok=True, parents=True)
@@ -288,8 +311,14 @@ def save_screen_statistics(outpath: Path, screen_content: List) -> None:
 
     if video_content:
         video_content = np.vstack(video_content)
-        video_mean = video_content[:10000].mean((0, 1, 2))  # Use first 10k frames
-        video_std = video_content[:10000].std((0, 1, 2))
+
+        # Use configured mean/std if available, otherwise compute from data
+        if screen_cfg.normalization is not None and hasattr(screen_cfg.normalization, 'means') and hasattr(screen_cfg.normalization, 'stds'):
+            video_mean = np.array(screen_cfg.normalization.means)
+            video_std = np.array(screen_cfg.normalization.stds)
+        else:
+            video_mean = video_content[:10000].mean((0, 1, 2))  # Use first 10k frames
+            video_std = video_content[:10000].std((0, 1, 2))
 
         filename = f"{subpath}/means.npy"
         np.save(filename, video_mean)
@@ -298,7 +327,7 @@ def save_screen_statistics(outpath: Path, screen_content: List) -> None:
         np.save(filename, video_std)
 
 
-def save_screen_data_files(outpath: Path, meta_ymls: List[dict], screen_content: List) -> None:
+def save_screen_data_files(outpath: Path, meta_ymls: list[dict], screen_content: list, screen_cfg) -> None:
     """
     Save screen data files.
 
@@ -306,6 +335,7 @@ def save_screen_data_files(outpath: Path, meta_ymls: List[dict], screen_content:
         outpath: Output path
         meta_ymls: List of metadata YAML entries
         screen_content: List of screen content
+        screen_cfg: Screen configuration
     """
     subpath_meta = outpath / "screen" / "meta"
     subpath_meta.mkdir(exist_ok=True, parents=True)
@@ -313,8 +343,14 @@ def save_screen_data_files(outpath: Path, meta_ymls: List[dict], screen_content:
     subpath_data = outpath / "screen" / "data"
     subpath_data.mkdir(exist_ok=True, parents=True)
 
+    # Check if normalization is required but not provided
+    if screen_cfg.save_as_normalized and screen_cfg.normalization is None:
+        raise ValueError("save_as_normalized is True but normalization parameters (means/stds) are not provided in config")
+
     # Save files
-    for i, (yml, data) in tqdm(enumerate(zip(meta_ymls, screen_content)), total=len(meta_ymls)):
+    for i, (yml, data) in tqdm(
+        enumerate(zip(meta_ymls, screen_content, strict=True)), total=len(meta_ymls)
+    ):
         yml_filename = f"{subpath_meta}/{i:05d}.yml"
         data_filename = f"{subpath_data}/{i:05d}.npy"
 
@@ -324,10 +360,35 @@ def save_screen_data_files(outpath: Path, meta_ymls: List[dict], screen_content:
 
         # Save numpy arrays
         if data is not None:
+            # Apply z-scoring if requested
+            if screen_cfg.save_as_normalized:
+                # Convert means and stds to numpy arrays
+                means = np.array(screen_cfg.normalization.means)
+                stds = np.array(screen_cfg.normalization.stds)
+                
+                # Apply z-scoring: subtract mean and divide by std
+                data = (data - means) / stds
+            
+            # If dtype is specified, convert the data to that dtype before saving
+            if screen_cfg.dtype is not None and len(data.shape) == 4:
+                # Convert string dtype to numpy dtype
+                if isinstance(screen_cfg.dtype, str):
+                    if screen_cfg.dtype == "uint8":
+                        numpy_dtype = np.uint8
+                    elif screen_cfg.dtype == "float16":
+                        numpy_dtype = np.float16
+                    elif screen_cfg.dtype == "float32":
+                        numpy_dtype = np.float32
+                    else:
+                        raise ValueError(f"Unsupported dtype: {screen_cfg.dtype}. Must be one of: uint8, float16, float32")
+                else:
+                    numpy_dtype = screen_cfg.dtype
+                data = data.astype(numpy_dtype)
+                
             np.save(data_filename, data)
 
 
-def save_screen_timestamps(outpath: Path, timestamps: List[float]) -> None:
+def save_screen_timestamps(outpath: Path, timestamps: list[float]) -> None:
     """
     Save screen timestamps.
 
@@ -351,21 +412,31 @@ def export_screen_data(cfg: DictConfig, outpath: Path, stim_path: str) -> None:
         outpath: Output path
         stim_path: Stimulus path
     """
+    # Try to import VideoDecoder, but make it optional
+    try:
+        from torchcodec.decoders import VideoDecoder
+    except ImportError as e:
+        logger.warning(f"torchcodec not available: {e}")
+        return
+
     # Check if screen data already exists and overwrite is disabled
     screen_path = outpath / "screen"
     screen_files = ["meta.yml", "timestamps.npy"]
     screen_folders = ["meta", "data"]
 
-    if not cfg.export.get("overwrite", False):
+    if not cfg.export.overwrite:
         # Check if all required files and folders exist
         if screen_path.exists():
             all_files_exist = all((screen_path / file).exists() for file in screen_files)
             all_folders_exist = all(
-                (screen_path / folder).exists() and any((screen_path / folder).iterdir()) for folder in screen_folders
+                (screen_path / folder).exists() and any((screen_path / folder).iterdir())
+                for folder in screen_folders
             )
 
             if all_files_exist and all_folders_exist:
-                logger.info("Screen data already exists and overwrite is disabled - skipping screen export")
+                logger.info(
+                    "Screen data already exists and overwrite is disabled - skipping screen export"
+                )
                 return
             else:
                 logger.info("Incomplete screen data found - will re-export")
@@ -378,7 +449,6 @@ def export_screen_data(cfg: DictConfig, outpath: Path, stim_path: str) -> None:
     frame_t_min = screen_cfg.frame_t_min
     frame_t_max = screen_cfg.frame_t_max
     max_delta_pauses = screen_cfg.max_delta_pauses
-    original_video_h = screen_cfg.original_video_h
     new_w = screen_cfg.new_w
     new_h = screen_cfg.new_h
     frames_in_split = screen_cfg.frames_in_split
@@ -410,7 +480,15 @@ def export_screen_data(cfg: DictConfig, outpath: Path, stim_path: str) -> None:
 
         # Process video frames
         all_frames, flip_times, total_frames = process_video_frames(
-            trial, video_paths, frames_per_video, trial["swapTimes"], frame_t_min, frame_t_max, new_w, new_h, gray_value
+            trial,
+            video_paths,
+            frames_per_video,
+            trial["swapTimes"],
+            frame_t_min,
+            frame_t_max,
+            new_w,
+            new_h,
+            gray_value,
         )
 
         tier = "validation" if j % 10 == 0 else "train"
@@ -418,7 +496,14 @@ def export_screen_data(cfg: DictConfig, outpath: Path, stim_path: str) -> None:
         # Add blanks and videos
         # Blank before the first frame
         ts_index, meta_ymls, screen_content = add_blank_frame(
-            flip_times[0] - pre_stim_gray_s, ts_index, meta_ymls, screen_content, gray_value, new_h, new_w, valid=True
+            flip_times[0] - pre_stim_gray_s,
+            ts_index,
+            meta_ymls,
+            screen_content,
+            gray_value,
+            new_h,
+            new_w,
+            valid=True,
         )
         timestamps.append(flip_times[0] - pre_stim_gray_s)
 
@@ -473,10 +558,10 @@ def export_screen_data(cfg: DictConfig, outpath: Path, stim_path: str) -> None:
 
     # Save screen data
     save_screen_metadata(outpath)
-    save_screen_statistics(outpath, screen_content)
+    save_screen_statistics(outpath, screen_content, screen_cfg)
     save_screen_timestamps(outpath, timestamps)
 
     # Save individual data files
-    save_screen_data_files(outpath, meta_ymls, screen_content)
+    save_screen_data_files(outpath, meta_ymls, screen_content, screen_cfg)
 
     logger.info(f"Screen data export completed. Processed {len(good_trials)} valid trials.")

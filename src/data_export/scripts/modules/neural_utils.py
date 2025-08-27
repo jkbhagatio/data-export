@@ -6,7 +6,6 @@ import shutil
 import sys
 import warnings
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple, Union
 
 # Add the project root to the path so we can import schema
 sys.path.append(str(Path(__file__).parent.parent.parent))
@@ -20,7 +19,7 @@ from omegaconf import DictConfig, OmegaConf
 from pydantic import ValidationError
 from tqdm import tqdm
 
-from schema.models import Config
+from data_export.schema.models import Config
 
 logger = logging.getLogger(__name__)
 
@@ -49,7 +48,7 @@ def extract_probe_id(spike_path: str) -> str:
     return Path(spike_path).parent.parent.name
 
 
-def check_export_success(output_dir: Path, cfg: DictConfig) -> Tuple[bool, List[str]]:
+def check_export_success(output_dir: Path, cfg: DictConfig) -> tuple[bool, list[str]]:
     """
     Check if an export completed successfully by validating all expected folders and files exist.
 
@@ -64,7 +63,7 @@ def check_export_success(output_dir: Path, cfg: DictConfig) -> Tuple[bool, List[
 
     # Check neural data
     target_sampling_rate = cfg.export.target_sampling_rate
-    export_suffix = cfg.export.get("export_suffix", "")
+    export_suffix = cfg.export.export_suffix or ""
 
     neural_folder_name = f"responses_{target_sampling_rate}Hz"
     if export_suffix:
@@ -146,8 +145,8 @@ def is_export_already_complete(output_dir: Path, cfg: DictConfig) -> bool:
     Returns:
         True if export should be skipped, False if it should run
     """
-    # Always run if overwrite is enabled
-    if cfg.export.get("overwrite", False):
+    # Check if export already exists and is complete
+    if cfg.export.overwrite:
         logger.info("Overwrite flag is enabled - will re-run export")
         return False
 
@@ -158,13 +157,15 @@ def is_export_already_complete(output_dir: Path, cfg: DictConfig) -> bool:
         logger.info(f"Export already completed successfully at {output_dir} - skipping")
         return True
     elif missing_items:
-        logger.info(f"Incomplete export found at {output_dir}, missing: {', '.join(missing_items)} - will re-run")
+        logger.info(
+            f"Incomplete export found at {output_dir}, missing: {', '.join(missing_items)} - will re-run"
+        )
         return False
     else:
         return False
 
 
-def extract_slot_port_from_probe_id(probe_id: str) -> Tuple[Optional[int], Optional[int]]:
+def extract_slot_port_from_probe_id(probe_id: str) -> tuple[int | None, int | None]:
     """Extract slot_id and port_id from probe ID."""
     # Example: probe_2_1 -> slot_id=2, port_id=1
     try:
@@ -181,8 +182,8 @@ def extract_slot_port_from_probe_id(probe_id: str) -> Tuple[Optional[int], Optio
 
 
 def get_probe_parameters(
-    db_modules: Optional[Tuple], session_start_time: int, probe_id: str
-) -> Tuple[float, float, float]:
+    db_modules: tuple | None, session_start_time: int, probe_id: str
+) -> tuple[float, float, float]:
     """Get probe sampling rate and timing conversion parameters."""
     if db_modules is None:
         logger.warning("Database not available - using default parameters")
@@ -208,7 +209,9 @@ def get_probe_parameters(
             return fs, ephys_offset, ephys_slope
         except AttributeError:
             # Fall back to NPTimeToTimestamps (older structure, likely single probe)
-            result = (acq.NPTimeToTimestamps() & dict(session_start_time=session_start_time)).fetch1()
+            result = (
+                acq.NPTimeToTimestamps() & dict(session_start_time=session_start_time)
+            ).fetch1()
             fs = result["Fs"]  # Note: capital F in older table
             ephys_offset = result["ephys_offset"]
             ephys_slope = result["ephys_slope"]
@@ -220,8 +223,8 @@ def get_probe_parameters(
 
 
 def get_session_sampling_rates(
-    db_modules: Optional[Tuple], session_start_time: int, spike_paths: List[str]
-) -> Dict[str, float]:
+    db_modules: tuple | None, session_start_time: int, spike_paths: list[str]
+) -> dict[str, float]:
     """Get sampling rates for all probes in a session."""
     probe_fs = {}
 
@@ -248,14 +251,14 @@ def get_session_sampling_rates(
 
 def normalize_spike_times(
     spike_times: np.ndarray, fs: float, ephys_offset: float, ephys_slope: float
-) -> Tuple[np.ndarray, np.ndarray]:
+) -> tuple[np.ndarray, np.ndarray]:
     """Normalize spike times using probe-specific parameters."""
     spike_times_norm_ms = (((spike_times * 1000) / fs) * ephys_slope) + ephys_offset
     spike_times_norm_samples = (spike_times_norm_ms / 1000 * fs).astype(int)
     return spike_times_norm_ms, spike_times_norm_samples
 
 
-def ensure_spike_path_is_list(spike_path: Union[str, List[str]]) -> List[str]:
+def ensure_spike_path_is_list(spike_path: str | list[str]) -> list[str]:
     """Ensure spike_path is a list, converting single string if needed."""
     if isinstance(spike_path, str):
         return [spike_path]
@@ -265,15 +268,17 @@ def ensure_spike_path_is_list(spike_path: Union[str, List[str]]) -> List[str]:
 def process_single_probe(
     spike_path: str,
     cfg: DictConfig,
-    db_modules: Optional[Tuple],
+    db_modules: tuple | None,
     total_duration_s: float,
-) -> Tuple[pd.DataFrame, Dict, Dict, str, float]:
+) -> tuple[pd.DataFrame, dict, dict, str, float]:
     """Process a single probe and return its data."""
     probe_id = extract_probe_id(spike_path)
     logger.info(f"Processing probe: {probe_id} from path: {spike_path}")
 
     # Get probe parameters
-    probe_fs, ephys_offset, ephys_slope = get_probe_parameters(db_modules, cfg.session.session_start_time, probe_id)
+    probe_fs, ephys_offset, ephys_slope = get_probe_parameters(
+        db_modules, cfg.session.session_start_time, probe_id
+    )
 
     # Load spike data for this probe
     spike_times, spike_clusters, cluster_labels = load_spike_data(spike_path)
@@ -295,9 +300,12 @@ def process_single_probe(
     cluster_labels["cluster_id"] = cluster_labels["cluster_id"].apply(lambda x: f"{probe_id}_{x}")
 
     # Create new dictionaries with updated unit IDs to match cluster_labels
-    spike_times_by_unit_ms = {f"{probe_id}_{unit_id}": times for unit_id, times in spike_times_by_unit_ms_orig.items()}
+    spike_times_by_unit_ms = {
+        f"{probe_id}_{unit_id}": times for unit_id, times in spike_times_by_unit_ms_orig.items()
+    }
     spike_times_by_unit_samples = {
-        f"{probe_id}_{unit_id}": times for unit_id, times in spike_times_by_unit_samples_orig.items()
+        f"{probe_id}_{unit_id}": times
+        for unit_id, times in spike_times_by_unit_samples_orig.items()
     }
 
     # Compute stability metrics for this probe
@@ -306,7 +314,11 @@ def process_single_probe(
     # Presence ratio - parallel computation
     def compute_presence_ratio_wrapper(unit_id):
         return compute_presence_ratio_for_unit(
-            unit_id, spike_times_by_unit_samples, total_duration_s, probe_fs, cfg.stability.presence_ratio_bin_size_s
+            unit_id,
+            spike_times_by_unit_samples,
+            total_duration_s,
+            probe_fs,
+            cfg.stability.presence_ratio_bin_size_s,
         )
 
     presence_ratios = Parallel(n_jobs=cfg.processing.n_jobs)(
@@ -317,11 +329,15 @@ def process_single_probe(
 
     # Good spikes fraction - parallel computation (using original unit IDs for npyx)
     def compute_good_spikes_wrapper(original_unit_id):
-        return compute_good_spikes_fraction(original_unit_id, spike_path, probe_fs, total_duration_s)
+        return compute_good_spikes_fraction(
+            original_unit_id, spike_path, probe_fs, total_duration_s
+        )
 
     good_spikes_fractions = Parallel(n_jobs=cfg.processing.n_jobs)(
         delayed(compute_good_spikes_wrapper)(original_unit_id)
-        for original_unit_id in tqdm(cluster_labels["original_unit_id"], desc=f"Good spikes fraction ({probe_id})")
+        for original_unit_id in tqdm(
+            cluster_labels["original_unit_id"], desc=f"Good spikes fraction ({probe_id})"
+        )
     )
     cluster_labels["good_spikes_fraction"] = good_spikes_fractions
 
@@ -346,7 +362,7 @@ def process_single_probe(
     return cluster_labels, spike_times_by_unit_ms, spike_times_by_unit_samples, probe_id, probe_fs
 
 
-def load_spike_data(spike_path: str) -> Tuple[np.ndarray, np.ndarray, pd.DataFrame]:
+def load_spike_data(spike_path: str) -> tuple[np.ndarray, np.ndarray, pd.DataFrame]:
     """Load spike data from kilosort output."""
     spike_times = np.load(spike_path + "/spike_times.npy")
     spike_clusters = np.load(spike_path + "/spike_clusters.npy")
@@ -356,8 +372,10 @@ def load_spike_data(spike_path: str) -> Tuple[np.ndarray, np.ndarray, pd.DataFra
 
 
 def organize_spikes_by_unit(
-    spike_times_norm_ms: np.ndarray, spike_times_norm_samples: np.ndarray, spike_clusters: np.ndarray
-) -> Tuple[Dict, Dict]:
+    spike_times_norm_ms: np.ndarray,
+    spike_times_norm_samples: np.ndarray,
+    spike_clusters: np.ndarray,
+) -> tuple[dict, dict]:
     """Organize spike times by unit ID."""
     spike_times_by_unit_ms = {}
     spike_times_by_unit_samples = {}
@@ -386,10 +404,16 @@ def compute_presence_ratio(
 
 
 def compute_presence_ratio_for_unit(
-    unit_id: int, spike_times_by_unit_samples: Dict, total_duration_s: float, fs: float, bin_size_s: float = 60
+    unit_id: int,
+    spike_times_by_unit_samples: dict,
+    total_duration_s: float,
+    fs: float,
+    bin_size_s: float = 60,
 ) -> float:
     """Wrapper for computing presence ratio for a single unit."""
-    return compute_presence_ratio(spike_times_by_unit_samples[unit_id], total_duration_s, bin_size_s, fs)
+    return compute_presence_ratio(
+        spike_times_by_unit_samples[unit_id], total_duration_s, bin_size_s, fs
+    )
 
 
 def compute_good_spikes_fraction(
@@ -406,7 +430,7 @@ def compute_good_spikes_fraction(
     return good_spikes_m.mean()
 
 
-def compute_temporal_features(spike_times_by_unit_samples: Dict, n_jobs: int = 1) -> pd.DataFrame:
+def compute_temporal_features(spike_times_by_unit_samples: dict, n_jobs: int = 1) -> pd.DataFrame:
     """Compute temporal features for all units using npyx with parallel processing."""
 
     features_names = [
@@ -451,7 +475,9 @@ def compute_temporal_features(spike_times_by_unit_samples: Dict, n_jobs: int = 1
     # Build dataframe from results
     features_df = pd.DataFrame(columns=features_names)
     for unit_id, temp_features in results:
-        temp_df = pd.DataFrame({k: v for k, v in zip(features_names, temp_features)}, index=[unit_id])
+        temp_df = pd.DataFrame(
+            {k: v for k, v in zip(features_names, temp_features, strict=False)}, index=[unit_id]
+        )
         features_df = pd.concat([features_df, temp_df])
 
     return features_df
@@ -472,8 +498,12 @@ def apply_quality_criteria(cluster_summary: pd.DataFrame, cfg: DictConfig) -> np
 
     # Stability criteria
     if config_model.export.use_stability_criteria:
-        stability_mask = (cluster_summary["presence_ratio"] > config_model.export.quality_thresholds.presence_ratio) & (
-            cluster_summary["good_spikes_fraction"] > config_model.export.quality_thresholds.good_spikes_fraction
+        stability_mask = (
+            cluster_summary["presence_ratio"]
+            > config_model.export.quality_thresholds.presence_ratio
+        ) & (
+            cluster_summary["good_spikes_fraction"]
+            > config_model.export.quality_thresholds.good_spikes_fraction
         )
         mask &= stability_mask
         criteria_used.append("stability")
@@ -481,7 +511,9 @@ def apply_quality_criteria(cluster_summary: pd.DataFrame, cfg: DictConfig) -> np
     # Temporal criteria
     if config_model.export.use_regularity_criteria:
         # Calculate LvR percentile threshold
-        lvr_threshold = cluster_summary["LvR"].quantile(config_model.export.quality_thresholds.lvr_percentile)
+        lvr_threshold = cluster_summary["LvR"].quantile(
+            config_model.export.quality_thresholds.lvr_percentile
+        )
         temporal_mask = cluster_summary["LvR"] >= lvr_threshold
         mask &= temporal_mask
         criteria_used.append("regularity")
@@ -497,9 +529,9 @@ def bin_spikes_with_counts(
     spike_samples: np.ndarray,
     original_fs: float,
     target_fs: float,
-    duration: Optional[float] = None,
+    duration: float | None = None,
     enforce_refractory_period: bool = False,
-) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Bin spike times and return spike counts per bin."""
     if enforce_refractory_period and enforce_rp is not None:
         spike_samples = enforce_rp(spike_samples, enforced_rp=1, fs=original_fs)
@@ -519,13 +551,13 @@ def bin_spikes_with_counts(
 
 def bin_spikes_for_units(
     unit_ids: np.ndarray,
-    spike_times_by_unit_samples: Dict,
+    spike_times_by_unit_samples: dict,
     fs: float,
     target_sampling_rate: float,
     total_duration_s: float,
     enforce_refractory_period: bool,
     description: str = "Binning spikes",
-) -> Tuple[np.ndarray, np.ndarray]:
+) -> tuple[np.ndarray, np.ndarray]:
     """
     Bin spikes for a set of units.
 
@@ -692,7 +724,7 @@ def _save_array_chunked(array: np.ndarray, filepath, chunk_size_mb: int = 100) -
     del fp  # Explicitly delete to ensure file is closed
 
 
-def check_and_load_no_filtering_export(output_dir, cfg: DictConfig) -> Optional[pd.DataFrame]:
+def check_and_load_no_filtering_export(output_dir, cfg: DictConfig) -> pd.DataFrame | None:
     """
     Check if a no_filtering export exists and load the pre-computed metrics.
 
@@ -712,7 +744,9 @@ def check_and_load_no_filtering_export(output_dir, cfg: DictConfig) -> Optional[
     spike_paths = ensure_spike_path_is_list(config_model.session.spike_path)
 
     # For single electrode, use the original logic
-    no_filtering_path = output_dir / f"responses_{config_model.export.target_sampling_rate}Hz_no_filtering"
+    no_filtering_path = (
+        output_dir / f"responses_{config_model.export.target_sampling_rate}Hz_no_filtering"
+    )
     meta_path = no_filtering_path / "meta"
     summary_file = meta_path / "unit_summary.csv"
 
@@ -803,17 +837,23 @@ def save_no_filtering_export(
     from pathlib import Path
 
     output_dir = Path(output_dir)
-    no_filtering_path = output_dir / f"responses_{config_model.export.target_sampling_rate}Hz_no_filtering"
+    no_filtering_path = (
+        output_dir / f"responses_{config_model.export.target_sampling_rate}Hz_no_filtering"
+    )
 
     logger.info(f"Saving no_filtering export to {no_filtering_path}")
 
     # Save the data
-    save_export_data(binned_spikes, bin_centers, no_filtering_path, cfg, total_duration_ms, cluster_summary)
+    save_export_data(
+        binned_spikes, bin_centers, no_filtering_path, cfg, total_duration_ms, cluster_summary
+    )
 
     logger.info("No_filtering export saved successfully")
 
 
-def create_export_report(cluster_summary: pd.DataFrame, valid_units: np.ndarray, cfg: DictConfig, output_dir) -> None:
+def create_export_report(
+    cluster_summary: pd.DataFrame, valid_units: np.ndarray, cfg: DictConfig, output_dir
+) -> None:
     """Create a detailed report of the export process with comparison to previous methods using Pydantic model."""
     import datetime
     from pathlib import Path
@@ -829,11 +869,16 @@ def create_export_report(cluster_summary: pd.DataFrame, valid_units: np.ndarray,
 
     # Create comparison with previous functional-only approach (only if functional metrics available)
     functional_only_units = np.array([])
-    logger.info("Skipping functional-only comparison (no test responses in single electrode export)")
+    logger.info(
+        "Skipping functional-only comparison (no test responses in single electrode export)"
+    )
 
     stability_only_units = np.where(
         (cluster_summary["presence_ratio"] > config_model.export.quality_thresholds.presence_ratio)
-        & (cluster_summary["good_spikes_fraction"] > config_model.export.quality_thresholds.good_spikes_fraction)
+        & (
+            cluster_summary["good_spikes_fraction"]
+            > config_model.export.quality_thresholds.good_spikes_fraction
+        )
     )[0]
 
     # Create cross-tabulation analysis
@@ -866,7 +911,10 @@ def create_export_report(cluster_summary: pd.DataFrame, valid_units: np.ndarray,
             "stability_only_method": len(stability_only_units),
         },
         "unit_breakdown_by_label": cluster_summary.groupby("KSLabel").size().to_dict(),
-        "exported_breakdown_by_label": cluster_summary.iloc[valid_units].groupby("KSLabel").size().to_dict(),
+        "exported_breakdown_by_label": cluster_summary.iloc[valid_units]
+        .groupby("KSLabel")
+        .size()
+        .to_dict(),
         "method_comparison": {
             "units_lost_vs_stability": len(stability_only_units) - len(valid_units),
             "units_gained_vs_stability": len(valid_units) - len(stability_only_units),
@@ -902,8 +950,12 @@ def create_export_report(cluster_summary: pd.DataFrame, valid_units: np.ndarray,
 
     # Save detailed data files
     cluster_summary.to_csv(output_dir / "cluster_summary_full.csv", index=False)
-    cluster_summary.iloc[valid_units].to_csv(output_dir / "cluster_summary_exported.csv", index=False)
-    cluster_summary.iloc[stability_only_units].to_csv(output_dir / "cluster_summary_stability_only.csv", index=False)
+    cluster_summary.iloc[valid_units].to_csv(
+        output_dir / "cluster_summary_exported.csv", index=False
+    )
+    cluster_summary.iloc[stability_only_units].to_csv(
+        output_dir / "cluster_summary_stability_only.csv", index=False
+    )
 
     # Save cross-tabulation tables
     cross_tab.to_csv(output_dir / "current_vs_stability_crosstab.csv")
@@ -1067,7 +1119,9 @@ def setup_logging(log_dir, session_name: str) -> None:
     logger.info(f"Summary logs: {summary_handler.baseFilename}")
 
 
-def export_neural_data(cfg: DictConfig, db_modules, output_dir, config_model, session_log_dir) -> None:
+def export_neural_data(
+    cfg: DictConfig, db_modules, output_dir, config_model, session_log_dir
+) -> None:
     """
     Export neural data from spike data with configurable parameters.
 
@@ -1084,11 +1138,19 @@ def export_neural_data(cfg: DictConfig, db_modules, output_dir, config_model, se
     """
     response_path = output_dir / f"responses_{config_model.export.target_sampling_rate}Hz"
     if config_model.export.export_suffix:
-        response_path = response_path.with_name(f"{response_path.name}_{config_model.export.export_suffix}")
+        response_path = response_path.with_name(
+            f"{response_path.name}_{config_model.export.export_suffix}"
+        )
 
     # Check if neural data already exists and overwrite is disabled
-    if not cfg.export.get("overwrite", False):
-        neural_files = ["data.mem", "meta.yml", "meta/means.npy", "meta/stds.npy", "meta/unit_summary.csv"]
+    if not cfg.export.overwrite:
+        neural_files = [
+            "data.mem",
+            "meta.yml",
+            "meta/means.npy",
+            "meta/stds.npy",
+            "meta/unit_summary.csv",
+        ]
         if response_path.exists():
             all_files_exist = all((response_path / file).exists() for file in neural_files)
             if all_files_exist:
@@ -1110,8 +1172,10 @@ def export_neural_data(cfg: DictConfig, db_modules, output_dir, config_model, se
     # Check if current config is no_filtering (all criteria disabled)
     is_no_filtering = is_no_filtering_config(cfg)
 
-    if is_no_filtering and not need_full_computation and not cfg.export.get("overwrite", False):
-        logger.info("Current config is no_filtering and no_filtering export already exists - skipping duplicate export")
+    if is_no_filtering and not need_full_computation and not cfg.export.overwrite:
+        logger.info(
+            "Current config is no_filtering and no_filtering export already exists - skipping duplicate export"
+        )
         return
 
     # Handle single spike path (single electrode)
@@ -1124,16 +1188,15 @@ def export_neural_data(cfg: DictConfig, db_modules, output_dir, config_model, se
         spike_paths = [spike_paths[0]]
     logger.info(f"Processing probe: {extract_probe_id(spike_paths[0])}")
 
-    # Get probe-specific sampling rates (and validate consistency)
-    probe_sampling_rates = get_session_sampling_rates(db_modules, config_model.session.session_start_time, spike_paths)
-
     # Calculate recording duration
     probe_id = extract_probe_id(spike_paths[0])
     probe_fs, ephys_offset, ephys_slope = get_probe_parameters(
         db_modules, config_model.session.session_start_time, probe_id
     )
     spike_times_temp, _, _ = load_spike_data(spike_paths[0])
-    spike_times_norm_ms_temp, _ = normalize_spike_times(spike_times_temp, probe_fs, ephys_offset, ephys_slope)
+    spike_times_norm_ms_temp, _ = normalize_spike_times(
+        spike_times_temp, probe_fs, ephys_offset, ephys_slope
+    )
     total_duration_ms = int(np.ceil(spike_times_norm_ms_temp.max())) + 1000
     total_duration_s = total_duration_ms / 1000
 
@@ -1183,17 +1246,20 @@ def export_neural_data(cfg: DictConfig, db_modules, output_dir, config_model, se
         logger.info("Computing all metrics from scratch")
 
         # Process single probe
-        cluster_summary_probe, spike_times_ms_probe, spike_times_samples_probe, probe_id, probe_fs = (
-            process_single_probe(
-                spike_paths[0],
-                cfg,
-                db_modules,
-                total_duration_s,
-            )
+        (
+            cluster_summary_probe,
+            spike_times_ms_probe,
+            spike_times_samples_probe,
+            probe_id,
+            probe_fs,
+        ) = process_single_probe(
+            spike_paths[0],
+            cfg,
+            db_modules,
+            total_duration_s,
         )
 
         cluster_summary = cluster_summary_probe
-        spike_times_by_unit_ms = spike_times_ms_probe
         spike_times_by_unit_samples = spike_times_samples_probe
 
         logger.info(f"Probe {probe_id}: processed {len(cluster_summary)} units")
@@ -1214,7 +1280,12 @@ def export_neural_data(cfg: DictConfig, db_modules, output_dir, config_model, se
 
         # Save no_filtering export
         save_no_filtering_export(
-            cluster_summary, all_binned_spikes, all_adjusted_start_time, output_dir, cfg, total_duration_ms
+            cluster_summary,
+            all_binned_spikes,
+            all_adjusted_start_time,
+            output_dir,
+            cfg,
+            total_duration_ms,
         )
 
     # Apply quality criteria to get valid units
@@ -1240,7 +1311,12 @@ def export_neural_data(cfg: DictConfig, db_modules, output_dir, config_model, se
 
     # Save data
     save_export_data(
-        binned_spikes, adjusted_start_time, response_path, cfg, total_duration_ms, cluster_summary.iloc[valid_units]
+        binned_spikes,
+        adjusted_start_time,
+        response_path,
+        cfg,
+        total_duration_ms,
+        cluster_summary.iloc[valid_units],
     )
 
     # Create export report (save in log directory, separate from data)
@@ -1252,14 +1328,17 @@ def export_neural_data(cfg: DictConfig, db_modules, output_dir, config_model, se
         logger.info("Skipping export report generation (compute_report=False)")
 
 
-def find_path_with_timestamp_tolerance(base_template: str, ephys_time: str, tolerance_seconds: int = 1) -> str:
+def find_path_with_timestamp_tolerance(
+    base_template: str, ephys_time: str, tolerance_seconds: int = 5, tolerance_minutes: int = 0
+) -> str:
     """
     Find a file/directory path with timestamp tolerance to handle timing discrepancies.
 
     Args:
         base_template: Path template with {ephys_time} placeholder
         ephys_time: Target timestamp string (e.g., "2025-06-11_14-51-55")
-        tolerance_seconds: Tolerance in seconds for timestamp matching (default: 1)
+        tolerance_seconds: Tolerance in seconds for timestamp matching (default: 5)
+        tolerance_minutes: Tolerance in minutes for timestamp matching (default: 0)
 
     Returns:
         str: The first existing path found, or the original path if none found
@@ -1273,32 +1352,49 @@ def find_path_with_timestamp_tolerance(base_template: str, ephys_time: str, tole
 
     logger.warning(f"Exact timestamp path not found: {exact_path}")
 
-    # Parse the timestamp and create ±tolerance_seconds variants
+    # Parse the timestamp and create variants within tolerance ranges
     try:
-        # Split timestamp: "2025-06-11_14-51-55" -> "2025-06-11_14-51", "55"
-        datetime_part, second_str = ephys_time.rsplit("-", 1)
+        # Split timestamp: "2025-06-11_14-51-55" -> "2025-06-11_14", "51", "55"
+        datetime_part, minute_str, second_str = ephys_time.rsplit("-", 2)
+        min_int = int(minute_str)
         sec_int = int(second_str)
 
-        # Try variants within tolerance range
+        # Try variants within tolerance ranges
         tested_variants = []
-        for delta in range(-tolerance_seconds, tolerance_seconds + 1):
-            if delta == 0:  # Skip exact match (already tried)
-                continue
+        
+        # Second tolerance range
+        sec_range = range(-tolerance_seconds, tolerance_seconds + 1)
+        # Minute tolerance range
+        min_range = range(-tolerance_minutes, tolerance_minutes + 1)
+        
+        for min_delta in min_range:
+            for sec_delta in sec_range:
+                # Skip exact match (already tried)
+                if min_delta == 0 and sec_delta == 0:
+                    continue
 
-            new_sec = sec_int + delta
-            if 0 <= new_sec <= 59:  # Valid second range
-                new_sec_str = f"{new_sec:02d}"
-                variant_time = f"{datetime_part}-{new_sec_str}"
-                variant_path = base_template.format(ephys_time=variant_time)
-                tested_variants.append(variant_time)
+                new_min = min_int + min_delta
+                new_sec = sec_int + sec_delta
+                
+                # Valid ranges
+                if 0 <= new_min <= 59 and 0 <= new_sec <= 59:
+                    new_min_str = f"{new_min:02d}"
+                    new_sec_str = f"{new_sec:02d}"
+                    variant_time = f"{datetime_part}-{new_min_str}-{new_sec_str}"
+                    variant_path = base_template.format(ephys_time=variant_time)
+                    tested_variants.append(variant_time)
 
-                if os.path.exists(variant_path):
-                    logger.warning(f"Using timestamp variant {variant_time} instead of exact {ephys_time}")
-                    logger.info(f"Found alternative path: {variant_path}")
-                    return variant_path
+                    if os.path.exists(variant_path):
+                        logger.warning(
+                            f"Using timestamp variant {variant_time} instead of exact {ephys_time}"
+                        )
+                        logger.info(f"Found alternative path: {variant_path}")
+                        return variant_path
 
         # Log all tested variants for debugging
-        logger.error(f"No valid path found within ±{tolerance_seconds}s tolerance. Tested variants: {tested_variants}")
+        logger.error(
+            f"No valid path found within ±{tolerance_seconds}s and ±{tolerance_minutes}m tolerance. Tested variants: {tested_variants}"
+        )
 
     except (ValueError, IndexError) as e:
         logger.error(f"Failed to parse timestamp {ephys_time}: {e}")

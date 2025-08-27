@@ -3,7 +3,6 @@
 import logging
 import os
 from pathlib import Path
-from typing import Optional, Tuple
 
 import numpy as np
 import yaml
@@ -16,10 +15,11 @@ def process_gaze_data(
     stim_path: str,
     beh_offset: float,
     beh_path: str,
-    video_downscale_factor: float,
-    blink_detection: Optional[bool] = False,
-    blink_acc_threshold: Optional[float] = 1e5,
-) -> Tuple[np.ndarray, np.ndarray]:
+    original_video_h: int,
+    new_h: int,
+    blink_detection: bool | None = False,
+    blink_acc_threshold: float | None = 1e5,
+) -> tuple[np.ndarray, np.ndarray]:
     """
     Process gaze data from behavioral tracking.
 
@@ -27,16 +27,24 @@ def process_gaze_data(
         stim_path: Path to stimulus data
         beh_offset: Behavioral offset
         beh_path: Path to behavioral data
-        video_downscale_factor: Factor to downscale video
+        original_video_h: Original video height
+        new_h: New video height
 
     Returns:
         Tuple of (eye_data, timestamps)
     """
     from gaze_analysis.gaze import get_eye_position
 
+    # Calculate video downscale factor from screen dimensions
+    video_downscale_factor = original_video_h / new_h
+
     if not blink_detection:
         out = get_eye_position(
-            stim_path=stim_path, beh_offset=beh_offset, beh_path=beh_path, as_df=True, blink_detection=False
+            stim_path=stim_path,
+            beh_offset=beh_offset,
+            beh_path=beh_path,
+            as_df=True,
+            blink_detection=False,
         )
     else:
         out = get_eye_position(
@@ -47,6 +55,7 @@ def process_gaze_data(
             blink_detection=True,
             blink_acc_threshold=blink_acc_threshold,
         )
+    # Downscale eye position data using calculated factor
     eh = np.array(out[0]["eh_px"] / (2 * video_downscale_factor))  # 3840 => 1920 => 420
     ev = np.array(out[0]["ev_px"] / (2 * video_downscale_factor))  # 2160 => 1080 => 236
     pupil_volt = np.array(out[0]["pupil_volt"])
@@ -146,7 +155,9 @@ def create_blinks_directory(outpath: Path) -> None:
     subpath.mkdir(exist_ok=True, parents=True)
 
 
-def export_gaze_data(cfg: DictConfig, outpath: Path, stim_path: str, beh_path: str, behav_offset: float) -> None:
+def export_gaze_data(
+    cfg: DictConfig, outpath: Path, stim_path: str, beh_path: str, behav_offset: float
+) -> None:
     """
     Export gaze data from behavioral tracking.
 
@@ -161,27 +172,30 @@ def export_gaze_data(cfg: DictConfig, outpath: Path, stim_path: str, beh_path: s
     gaze_path = outpath / "eye_tracker"
     gaze_files = ["data.mem", "meta.yml", "meta/means.npy", "meta/stds.npy"]
 
-    if not cfg.export.get("overwrite", False):
+    if not cfg.export.overwrite:
         # Check if all required files exist
         if gaze_path.exists():
             all_files_exist = all((gaze_path / file).exists() for file in gaze_files)
             if all_files_exist:
-                logger.info("Gaze data already exists and overwrite is disabled - skipping gaze export")
+                logger.info(
+                    "Gaze data already exists and overwrite is disabled - skipping gaze export"
+                )
                 return
             else:
                 logger.info("Incomplete gaze data found - will re-export")
     else:
         logger.info("Overwrite enabled - will re-export gaze data")
+
     # Extract gaze config parameters
     gaze_cfg = cfg.gaze
-    video_downscale_factor = gaze_cfg.video_downscale_factor
 
     # Process gaze data
     eye_data, times = process_gaze_data(
         stim_path=stim_path,
         beh_offset=behav_offset,
         beh_path=beh_path,
-        video_downscale_factor=video_downscale_factor,
+        original_video_h=cfg.screen.original_video_h,
+        new_h=cfg.screen.new_h,
         blink_detection=gaze_cfg.blink_detection,
         blink_acc_threshold=gaze_cfg.blink_acc_threshold,
     )
@@ -197,13 +211,14 @@ def export_gaze_data(cfg: DictConfig, outpath: Path, stim_path: str, beh_path: s
     logger.info("Gaze data export completed successfully.")
 
 
-def find_behavior_path_with_tolerance(beh_path: str, tolerance_seconds: int = 1) -> str:
+def find_behavior_path_with_tolerance(beh_path: str, tolerance_seconds: int = 5, tolerance_minutes: int = 0) -> str:
     """
     Find behavior path with timestamp tolerance for both session and stim timestamps.
 
     Args:
         beh_path: Original behavior path with timestamps
-        tolerance_seconds: Tolerance in seconds for timestamp matching (default: 1)
+        tolerance_seconds: Tolerance in seconds for timestamp matching (default: 5)
+        tolerance_minutes: Tolerance in minutes for timestamp matching (default: 0)
 
     Returns:
         str: The first existing path found, or the original path if none found
@@ -229,48 +244,70 @@ def find_behavior_path_with_tolerance(beh_path: str, tolerance_seconds: int = 1)
     tested_variants = []
 
     # Try variants for both timestamps
-    for session_delta in range(-tolerance_seconds, tolerance_seconds + 1):
-        for stim_delta in range(-tolerance_seconds, tolerance_seconds + 1):
-            if session_delta == 0 and stim_delta == 0:  # Skip exact match (already tried)
-                continue
+    # Second tolerance range
+    sec_range = range(-tolerance_seconds, tolerance_seconds + 1)
+    # Minute tolerance range
+    min_range = range(-tolerance_minutes, tolerance_minutes + 1)
+    
+    for session_min_delta in min_range:
+        for session_sec_delta in sec_range:
+            for stim_min_delta in min_range:
+                for stim_sec_delta in sec_range:
+                    # Skip exact match (already tried)
+                    if session_min_delta == 0 and session_sec_delta == 0 and stim_min_delta == 0 and stim_sec_delta == 0:
+                        continue
 
-            # Create session time variant
-            try:
-                session_datetime_part, session_second_str = session_time.rsplit("-", 1)
-                session_sec_int = int(session_second_str) + session_delta
-                if not (0 <= session_sec_int <= 59):
-                    continue
-                session_variant = f"{session_datetime_part}-{session_sec_int:02d}"
+                    # Create session time variant
+                    try:
+                        session_datetime_part, session_minute_str, session_second_str = session_time.rsplit("-", 2)
+                        session_min_int = int(session_minute_str) + session_min_delta
+                        session_sec_int = int(session_second_str) + session_sec_delta
+                        
+                        # Valid ranges
+                        if not (0 <= session_min_int <= 59 and 0 <= session_sec_int <= 59):
+                            continue
+                            
+                        session_min_variant = f"{session_min_int:02d}"
+                        session_sec_variant = f"{session_sec_int:02d}"
+                        session_variant = f"{session_datetime_part}-{session_min_variant}-{session_sec_variant}"
 
-                # Create stim time variant
-                stim_datetime_part, stim_second_str = stim_time.rsplit("-", 1)
-                stim_sec_int = int(stim_second_str) + stim_delta
-                if not (0 <= stim_sec_int <= 59):
-                    continue
-                stim_variant = f"{stim_datetime_part}-{stim_sec_int:02d}"
+                        # Create stim time variant
+                        stim_datetime_part, stim_minute_str, stim_second_str = stim_time.rsplit("-", 2)
+                        stim_min_int = int(stim_minute_str) + stim_min_delta
+                        stim_sec_int = int(stim_second_str) + stim_sec_delta
+                        
+                        # Valid ranges
+                        if not (0 <= stim_min_int <= 59 and 0 <= stim_sec_int <= 59):
+                            continue
+                            
+                        stim_min_variant = f"{stim_min_int:02d}"
+                        stim_sec_variant = f"{stim_sec_int:02d}"
+                        stim_variant = f"{stim_datetime_part}-{stim_min_variant}-{stim_sec_variant}"
 
-                # Create variant path
-                variant_path = beh_path.replace(session_time, session_variant).replace(stim_time, stim_variant)
-                variant_key = f"session:{session_variant}, stim:{stim_variant}"
-                tested_variants.append(variant_key)
+                        # Create variant path
+                        variant_path = beh_path.replace(session_time, session_variant).replace(
+                            stim_time, stim_variant
+                        )
+                        variant_key = f"session:{session_variant}, stim:{stim_variant}"
+                        tested_variants.append(variant_key)
 
-                # Check if variant exists (test with %d=0)
-                if os.path.exists(variant_path.replace("%d", "0")):
-                    logger.warning(
-                        f"Using behavior path variant with {variant_key} instead of exact session:{session_time}, stim:{stim_time}"
-                    )
-                    logger.info(f"Found alternative behavior path: {variant_path}")
-                    return variant_path
+                        # Check if variant exists (test with %d=0)
+                        if os.path.exists(variant_path.replace("%d", "0")):
+                            logger.warning(
+                                f"Using behavior path variant with {variant_key} instead of exact session:{session_time}, stim:{stim_time}"
+                            )
+                            logger.info(f"Found alternative behavior path: {variant_path}")
+                            return variant_path
 
-            except (ValueError, IndexError) as e:
-                logger.debug(
-                    f"Failed to create variant with session_delta={session_delta}, stim_delta={stim_delta}: {e}"
-                )
-                continue
+                    except (ValueError, IndexError) as e:
+                        logger.debug(
+                            f"Failed to create variant with session_min_delta={session_min_delta}, session_sec_delta={session_sec_delta}, stim_min_delta={stim_min_delta}, stim_sec_delta={stim_sec_delta}: {e}"
+                        )
+                        continue
 
     # Log all tested variants for debugging
     logger.error(
-        f"No valid behavior path found within ±{tolerance_seconds}s tolerance. Tested variants: {tested_variants[:10]}..."
+        f"No valid behavior path found within ±{tolerance_seconds}s and ±{tolerance_minutes}m tolerance. Tested variants: {tested_variants[:10]}..."
     )  # Show first 10
     logger.error(f"Returning original non-existent behavior path: {beh_path}")
     return beh_path

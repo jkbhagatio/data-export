@@ -49,7 +49,7 @@ for i in "${!session_start_times[@]}"; do
   echo "Running export for session_start_time=${session_start_times[$i]}, electrode_id=${electrode_ids[$i]}, brain_area=${brain_areas[$i]}"
   
   # Run the export command with real-time output and capture exit code
-  uv run python scripts/export.py \
+  uv run python src/data_export/scripts/export.py \
     session.session_start_time="${session_start_times[$i]}" \
     session.electrode_id="${electrode_ids[$i]}" \
     session.brain_area="${brain_areas[$i]}" 2>&1 | tee /tmp/export_output_${i}.log

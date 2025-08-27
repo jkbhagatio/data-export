@@ -9,6 +9,7 @@ set -o pipefail
 
 # Define arrays for session parameters
 session_start_times=(
+  3833122526598
   3832604827597
   3832523516180
   3832433151864
@@ -17,6 +18,8 @@ session_start_times=(
   3833563300374
   3833563300374
   3833125858039
+  3831749303755
+  3833206668351
   # Add more session start times here
 )
 
@@ -27,12 +30,16 @@ electrode_ids=(
   1
   1
   1
+  1
   2
   1
+  2
+  2
   # Add more electrode IDs here
 )
 
 brain_areas=(
+  "V2"
   "V2"
   "V2_V3d"
   "V1"
@@ -41,6 +48,8 @@ brain_areas=(
   "TPO"
   "V1"
   "V1_V2"
+  "MT"
+  "V3d"
   # Add more brain areas here
 )
 
@@ -61,8 +70,11 @@ for i in "${!session_start_times[@]}"; do
   echo "Running export for session_start_time=${session_start_times[$i]}, electrode_id=${electrode_ids[$i]}, brain_area=${brain_areas[$i]}"
   
   # Run the export command with real-time output and capture exit code
-  uv run python scripts/export.py \
+  uv run python src/data_export/scripts/export.py \
     session.session_start_time="${session_start_times[$i]}" \
+    export.output_base_dir="/mnt/stor02/enigma/modeling_pipeline/export/goliath_malachi_v0_3_0/" \
+    screen.save_as_normalized=true \
+    screen.dtype=float16 \
     session.electrode_id="${electrode_ids[$i]}" \
     session.brain_area="${brain_areas[$i]}" 2>&1 | tee /tmp/export_output_${i}.log
   

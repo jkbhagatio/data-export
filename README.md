@@ -2,9 +2,17 @@
 
 Export scripts to bridge between experimental data and modelling-ready datasets.
 
+## Installation
+
+To install the package in development mode:
+
+```bash
+uv pip install -e .
+```
+
 ## Schema
 
-This project now includes Pydantic models for configuration validation in the `schema/` directory.
+This project now includes Pydantic models for configuration validation in the `src/data_export/schema/` directory.
 The models help ensure configuration correctness and provide better IDE support.
 
 ## Environment Variables
@@ -30,19 +38,22 @@ The application will automatically load these environment variables.
 # Install dependencies
 uv sync
 
+# Install development dependencies (including ruff and mypy)
+uv sync --extra dev
+
 # Run unified export with config (neural data only)
-uv run python scripts/export.py
+uv run python src/data_export/scripts/export.py
 
 # Override config parameters
-uv run python scripts/export.py export.target_sampling_rate=50
+uv run python src/data_export/scripts/export.py export.target_sampling_rate=50
 
 # Run with gaze and screen data export enabled
 # (requires additional config parameters for gaze/screen data paths)
-uv run python scripts/export.py session.export_gaze=true session.export_screen=true
+uv run python src/data_export/scripts/export.py session.export_gaze=true session.export_screen=true
 
 # Example with a custom session config (using auto-discovery mode)
 # This example exports data for a session identified by session_start_time and electrode_id
-uv run python scripts/export.py \
+uv run python src/data_export/scripts/export.py \
   session.session_start_time=3829324039331 \
   session.electrode_id=1 \
   export.export_suffix=auto_discovery_example
@@ -51,14 +62,45 @@ uv run python scripts/export.py \
 Create your own database config in `configs/database/user_<your_username>.yaml` with your credentials.
 Alternatively, you can set `DJ_USER` and `DJ_PASS` environment variables.
 
+## Convenience Functions
+
+The package includes convenience functions for accessing neural data without running the full export pipeline.
+These functions are available in `src/data_export/convenience/neural.py` and can be imported as:
+
+```python
+from data_export.convenience.neural import discover_spike_path, get_neural_data
+```
+
+See the notebooks in `notebooks/convenience/` for examples of how to use these functions.
+
+## Development Tools
+
+This project uses `ruff` for formatting and linting.
+
+### Running Ruff
+
+```bash
+# Install development dependencies
+uv sync --extra dev
+
+# Check for formatting and linting issues
+uv run ruff check .
+
+# Automatically fix formatting and linting issues
+uv run ruff check . --fix
+
+# Format code
+uv run ruff format .
+```
+
 ## Batch Exports
 
 For running multiple exports sequentially, see the `batch_exports/` directory which contains scripts for batch processing.
 
 ## Structure
 
-The project is now organized with a unified export script (`scripts/export.py`) that can export neural, gaze, and screen data.
-Utility functions have been moved to separate modules in `scripts/modules/` for better organization.
+The project is now organized with a unified export script (`src/data_export/scripts/export.py`) that can export neural, gaze, and screen data.
+Utility functions have been moved to separate modules in `src/data_export/scripts/modules/` for better organization.
 
 ## Configuration
 
